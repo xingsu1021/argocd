@@ -1,0 +1,51 @@
+# 确认是否已经有用户权限设置 kubectl get configmap argocd-rbac-cm -n argocd -o yaml > argocd-rbac-cm.yaml
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/name: argocd-rbac-cm
+    app.kubernetes.io/part-of: argocd
+  name: argocd-rbac-cm
+  namespace: argocd
+data:
+  policy.default: ''
+  scopes: '[groups]'
+  policy.csv: |
+    # 定义只读角色
+    p, role:read-only, applications, get, */*, allow
+    p, role:read-only, applications, sync, */*, deny
+    p, role:read-only, clusters, get, *, allow
+    p, role:read-only, repositories, get, *, allow
+    p, role:read-only, projects, get, *, allow
+    p, role:read-only, logs, get, *, allow
+    # 绑定角色
+    g, readonly, role:readonly
+    # 绑定用户到 admin 角色
+    g, root, role:admin
+
+---
+
+# kubectl edit configmap argocd-rbac-cm -n argocd
+
+# kubectl apply -n argocd  -f argocd-rbac-cm.yaml
+
+# https://argo-cd.readthedocs.io/en/stable/operator-manual/rbac/
+#p, <role/user/group>, <resource>, <action>, <object>
+#p, <role/user/group>, <resource>, <action>, <appproject>/<object>
+
+#Resources: clusters, projects, applications, applicationsets, repositories, certificates, accounts, gpgkeys, logs, exec, extensions
+#Actions: get, create, update, delete, sync, override,action/<group/kind/action-name>
+
+#默认
+#role:admin
+#role:readonly
+
+
+#argocd account create --username readonly --password readonly
+
+#argocd account update-role --username <new-username> --role admin
+
+# argocd account update-password --account <new-account-name> --current-password <admin-password> --new-password <new-account-password>
+# argocd account update-password --account readonly --current-password 12345678 --new-password readonly
+# argocd account update-password --account root --current-password 12345678 --new-password 11111111

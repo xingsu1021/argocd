@@ -1,0 +1,198 @@
+template.app-deployed: |
+  email:
+    subject: New version of an application {{.app.metadata.name}} is up and running.
+    message: |
+      {{if eq .serviceType "slack"}}:white_check_mark:{{end}} Application {{.app.metadata.name}} is now running new version of deployments manifests.
+  slack:
+    attachments: |
+      [{
+        "title": "{{ .app.metadata.name}}",
+        "title_link":"{{.context.argocdUrl}}/applications/{{.app.metadata.name}}",
+        "color": "#18be52",
+        "fields": [
+        {
+          "title": "Sync Status",
+          "value": "{{.app.status.sync.status}}",
+          "short": true
+        },
+        {
+          "title": "Repository",
+          "value": "{{.app.spec.source.repoURL}}",
+          "short": true
+        },
+        {
+          "title": "Revision",
+          "value": "{{.app.status.sync.revision}}",
+          "short": true
+        }
+        {{range $index, $c := .app.status.conditions}}
+        {{if not $index}},{{end}}
+        {{if $index}},{{end}}
+        {
+          "title": "{{$c.type}}",
+          "value": "{{$c.message}}",
+          "short": true
+        }
+        {{end}}
+        ]
+      }]
+template.app-health-degraded: |
+  email:
+    subject: Application {{.app.metadata.name}} has degraded.
+    message: |
+      {{if eq .serviceType "slack"}}:exclamation:{{end}} App {{.app.metadata.name}} 服务降级.
+      *可能原因*: `服务可能一直在崩溃, pending, 以及其他情况导致服务无法正常运行.`
+  slack:
+    attachments: |-
+      [{
+        "title": "{{ .app.metadata.name}}",
+        "title_link": "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}",
+        "color": "#f4c030",
+        "fields": [
+        {
+          "title": "Sync Status",
+          "value": "{{.app.status.sync.status}}",
+          "short": true
+        },
+        {
+          "title": "Repository",
+          "value": "{{.app.spec.source.repoURL}}",
+          "short": true
+        }
+        ]
+      }]
+template.app-sync-failed: |
+  email:
+    subject: Failed to sync application {{.app.metadata.name}}.
+    message: |
+      {{if eq .serviceType "slack"}}:exclamation:{{end}} App 【{{.app.metadata.name}}】 同步失败
+      *时间:* {{.app.status.operationState.finishedAt}} 
+      *错误信息:* ```{{.app.status.operationState.message}}```
+  slack:
+    attachments: |-
+      [{
+        "title": "{{ .app.metadata.name}}",
+        "title_link":"{{.context.argocdUrl}}/applications/{{.app.metadata.name}}",
+        "color": "#E96D76",
+        "fields": [
+        {
+          "title": "Sync Status",
+          "value": "{{.app.status.sync.status}}",
+          "short": true
+        },
+        {
+          "title": "Repository",
+          "value": "{{.app.spec.source.repoURL}}",
+          "short": true
+        }
+        ]
+      }]
+template.app-sync-running: |
+  email:
+    subject: Start syncing application {{.app.metadata.name}}.
+    message: |
+      The sync operation of application {{.app.metadata.name}} has started at {{.app.status.operationState.startedAt}}.
+      Sync operation details are available at: {{.context.argocdUrl}}/applications/{{.app.metadata.name}}?operation=true .
+  slack:
+    attachments: |-
+      [{
+        "title": "{{ .app.metadata.name}}",
+        "title_link":"{{.context.argocdUrl}}/applications/{{.app.metadata.name}}",
+        "color": "#0DADEA",
+        "fields": [
+        {
+          "title": "Sync Status",
+          "value": "{{.app.status.sync.status}}",
+          "short": true
+        },
+        {
+          "title": "Repository",
+          "value": "{{.app.spec.source.repoURL}}",
+          "short": true
+        }
+        {{range $index, $c := .app.status.conditions}}
+        {{if not $index}},{{end}}
+        {{if $index}},{{end}}
+        {
+          "title": "{{$c.type}}",
+          "value": "{{$c.message}}",
+          "short": true
+        }
+        {{end}}
+        ]
+      }]
+template.app-sync-status-unknown: |
+  email:
+    subject: Application {{.app.metadata.name}} sync status is 'Unknown'
+    message: |
+      {{if eq .serviceType "slack"}}:exclamation:{{end}} Application {{.app.metadata.name}} sync is 'Unknown'.
+      Application details: {{.context.argocdUrl}}/applications/{{.app.metadata.name}}.
+      {{if ne .serviceType "slack"}}
+      {{range $c := .app.status.conditions}}
+          * {{$c.message}}
+      {{end}}
+      {{end}}
+  slack:
+    attachments: |-
+      [{
+        "title": "{{ .app.metadata.name}}",
+        "title_link":"{{.context.argocdUrl}}/applications/{{.app.metadata.name}}",
+        "color": "#E96D76",
+        "fields": [
+        {
+          "title": "Sync Status",
+          "value": "{{.app.status.sync.status}}",
+          "short": true
+        },
+        {
+          "title": "Repository",
+          "value": "{{.app.spec.source.repoURL}}",
+          "short": true
+        }
+        {{range $index, $c := .app.status.conditions}}
+        {{if not $index}},{{end}}
+        {{if $index}},{{end}}
+        {
+          "title": "{{$c.type}}",
+          "value": "{{$c.message}}",
+          "short": true
+        }
+        {{end}}
+        ]
+      }]
+template.app-sync-succeeded: |
+  email:
+    subject: Application {{.app.metadata.name}} has been successfully synced.
+    message: |
+      {{if eq .serviceType "slack"}}:white_check_mark:{{end}}【{{ (call .time.Parse .app.status.operationState.startedAt).Local.Format "2006-01-02T15:04:05Z07:00" }}】 
+      {{if .app.spec.sources}}
+      {{- with (first .app.spec.sources) }}
+      *服务:* `{{ .helm.releaseName }}` 同步成功 
+      *环境:* `{{ .targetRevision }}`
+      *提交人:* {{if not (eq .app.status.sync.revision nil)}}`{{(call .repo.GetCommitMetadata .app.status.sync.revision).Author}}`{{end}}
+      *提交信息:* `{{(call .repo.GetCommitMetadata)}}`
+      *镜像版本:* `{{ (call .repo.GetAppDetails).Helm.GetParameterValueByName (printf "image.tag.%s" (call .strings.ReplaceAll .helm.releaseName  "-" "_")) }}`
+      {{end}}
+      {{else}}
+      *服务:* `{{ .app.spec.source.helm.releaseName }}` 同步成功 
+      *环境:* `{{ .app.spec.source.targetRevision }}`
+      *提交人:* `{{(call .repo.GetCommitMetadata .app.status.sync.revision).Author}}`
+      *提交信息:* ```{{(call .repo.GetCommitMetadata .app.status.sync.revision).Message}}```
+      *镜像版本:* {{if .app.spec.source.helm}}`{{ (call .repo.GetAppDetails).Helm.GetParameterValueByName (printf "image.tag.%s" (call .strings.ReplaceAll .app.spec.source.helm.releaseName  "-" "_")) }}`{{end}}
+      {{end}}
+  slack:
+    attachments: |
+      [{
+        "title": "{{.app.metadata.name}}",
+        "title_link": "{{.app.spec.source.repoURL}}",
+        "color": "#18be52",
+        "fields": [{
+          "title": "Sync Status",
+          "value": "{{.app.status.sync.status}}",
+          "short": true
+        }, {
+          "title": "Repository",
+          "value": "{{.app.spec.source.repoURL}}",
+          "short": true
+        }]
+      }]

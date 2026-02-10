@@ -1,0 +1,47 @@
+
+{{- range .Values.persistentVolumes.items }}
+{{- if (or (not (hasKey . "enabled")) .enabled) }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ .name }}
+  {{- if .annotations }}
+  annotations:
+    {{- toYaml .annotations | nindent 4 }}
+  {{- end }}
+spec:
+  capacity:
+    storage: {{ .capacity }}
+  accessModes:
+    {{- range .accessModes }}
+    - {{ . }}
+    {{- end }}
+  persistentVolumeReclaimPolicy: {{ .reclaimPolicy }}
+  storageClassName: {{ .storageClassName | quote }}
+  {{- if .mountOptions }}
+  mountOptions:
+    {{- range .mountOptions }}
+    - {{ . }}
+    {{- end }}
+  {{- end }}
+
+  {{- if eq .type "local" }}
+  local:
+    path: {{ .local.path }}
+  nodeAffinity:
+    {{- toYaml .local.nodeAffinity | nindent 4 }}
+  {{- else if eq .type "nfsCsi" }}
+  csi:
+    driver: {{ .csi.driver }}
+    volumeHandle: {{ .csi.volumeHandle | quote }}
+    {{- if .csi.fsType }}
+    fsType: {{ .csi.fsType | quote }}
+    {{- end }}
+    {{- if .csi.volumeAttributes }}
+    volumeAttributes:
+      {{- toYaml .csi.volumeAttributes | nindent 6 }}
+    {{- end }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}

@@ -1,0 +1,744 @@
+#针对kubesphere安装的kubenetes集群
+
+#打印 helm template . -f ./values_mytest.yaml -n monitor --debug
+#服务器校验打印 helm install kube-prometheus-stack . -f ./values_mytest.yaml -n monitor --dry-run --debug
+ 
+# kubectl create ns monitor
+# helm upgrade kube-prometheus-stack . -f ./values_mytest.yaml --install -n monitor 
+
+# helm template . --values ./values_mytest.yaml -s templates/exporters/kubelet/servicemonitor.yaml --name-template kube-prometheus-stack | kubectl apply -f -
+
+# grafana模板 
+# https://github.com/dotdc/grafana-dashboards-kubernetes 19105 15761 15762 15757 15758 15759 15760 18283
+
+#在单节点模式下会出现个别规则重复的情况（duplicate series for the match group），因此修改规则文件kubelet.rules.yaml中所有规则增加service。kubernetes-system-kubelet.yaml中的KubeletPodStartUpLatencyHigh增加service
+
+#kube-proxy的端口可能绑定在127.0.0.1，需要修改命名=空间kube-system中的configmap文件kube-proxy下的config.conf中metricsBindAddress: "" 修改为 metricsBindAddress: 0.0.0.0或 metricsBindAddress: "0.0.0.0:10249"，
+#重启kube-proxy:  kubectl delete pod -n kube-system -l k8s-app=kube-proxy
+
+namespaceOverride: "monitor"
+# 集群名称,用于给prometheus命名空间下的所有资源打标签
+cluser_name: &cluser_name "mytest"
+platform: &platform "office"
+project: &project "test"
+env: &env "qa"
+
+## Provide a name in place of kube-prometheus-stack for `app:` labels
+##
+nameOverride: ""
+fullnameOverride: "kube-prometheus-stack"
+
+## Labels to apply to all resources
+##
+commonLabels: 
+  ver: "1.0.0"
+
+
+## Custom rules to override "for" and "severity" in defaultRules
+##
+customRules: {}
+  # AlertmanagerFailedReload:
+  #   for: 3m
+  # AlertmanagerMembersInconsistent:
+  #   for: 5m
+  #   severity: "warning"
+
+## Create default rules for monitoring the cluster
+##
+defaultRules:
+  create: true
+  rules:
+    alertmanager: true
+    etcd: true
+    configReloaders: true
+    general: true
+    k8sContainerCpuUsageSecondsTotal: true
+    k8sContainerMemoryCache: true
+    k8sContainerMemoryRss: true
+    k8sContainerMemorySwap: true
+    k8sContainerResource: true
+    k8sContainerMemoryWorkingSetBytes: true
+    k8sPodOwner: true
+    kubeApiserverAvailability: true
+    kubeApiserverBurnrate: true
+    kubeApiserverHistogram: true
+    kubeApiserverSlos: true
+    kubeControllerManager: true
+    kubelet: true
+    kubeProxy: true
+    kubePrometheusGeneral: true
+    kubePrometheusNodeRecording: true
+    kubernetesApps: true
+    kubernetesResources: true
+    kubernetesStorage: true
+    kubernetesSystem: true
+    kubeSchedulerAlerting: true
+    kubeSchedulerRecording: true
+    kubeStateMetrics: true
+    network: true
+    node: true
+    nodeExporterAlerting: true
+    nodeExporterRecording: true
+    prometheus: true
+    prometheusOperator: true
+    #关闭windows
+    windows: false
+
+  ## Disabled PrometheusRule alerts
+  disabled: 
+    #关闭时钟同步监控
+    NodeClockNotSynchronising: true
+    #用于检查（Prometheus -> Alertmanager -> 通知渠道）是正常的，这个告警就会一直处于 Firing 状态
+    Watchdog: true
+    #关闭抑制源告警,当集群中有 severity="info" 的告警出现时，InfoInhibitor 会变成 Firing,通过 Alertmanager 的 inhibit 机制，用 InfoInhibitor 这个辅助告警来抑制那些 info 级别的告警通知
+    InfoInhibitor: true
+  # KubeAPIDown: true
+  # NodeRAIDDegraded: true
+
+## Provide custom recording or alerting rules to be deployed into the cluster.
+##
+additionalPrometheusRulesMap: {}
+#  rule-name:
+#    groups:
+#    - name: my_group
+#      rules:
+#      - record: my_record
+#        expr: 100 * my_record
+
+##
+global:
+  rbac:
+    create: true
+
+## Configuration for alertmanager
+## ref: https://prometheus.io/docs/alerting/alertmanager/
+##
+alertmanager:
+  enabled: true
+  
+  config:
+    global:
+      resolve_timeout: 5m
+      smtp_smarthost: 'smtp.gmail.com:465'
+      smtp_from: '发件人'
+      smtp_auth_username: '发件人'
+      smtp_auth_password: '发件人密码'
+      smtp_require_tls: false
+    #- 当存在严重度为 critical 的警报时
+    #- 忽略所有严重度为 warning、alertname、dev、instance 标签都相同的警报,也就是说,critical 级别的警报会抑制相匹配的 warning 警报通知。
+    inhibit_rules:
+      - source_matchers:
+          - 'severity = critical'
+        target_matchers:
+          - 'severity =~ warning|info'
+        equal:
+          - 'cluster'
+          - 'namespace'
+          - 'alertname'
+      - source_matchers:
+          - 'severity = warning'
+        target_matchers:
+          - 'severity = info'
+        equal:
+          - 'namespace'
+          - 'alertname'
+      - source_matchers:
+          - 'alertname = InfoInhibitor'
+        target_matchers:
+          - 'severity = info'
+        equal:
+          - 'namespace'
+      - target_matchers:
+          - 'alertname = InfoInhibitor'
+    route:
+      #根据namespace标签进行报警的分组
+      group_by: ['namespace']
+      #分组等待时间
+      group_wait: 30s
+      #分组的时间间隔 
+      group_interval: 5m
+      #重复报警的时间间隔
+      repeat_interval: 4h
+      #receiver: 'email'
+      #需要安装https://github.com/feiyu563/PrometheusAlert
+      receiver: 'webhook_prometheusalert'
+      routes:
+      - matchers:
+          #抑制告警直接不接收
+          - alertname="InfoInhibitor"      
+        receiver: "null-receiver"
+      # - matchers:
+      #     - platform="office"
+      #     #- severity=~"warning|info"
+      #   receiver: 'slack_test_and_email'
+      # - matchers:
+      #     - platform!="office"
+      #   receiver: 'slack_prod'
+      - receiver: 'webhook_prometheusalert'
+
+    receivers:
+    - name: "null-receiver"
+    - name: 'webhook_prometheusalert'
+      webhook_configs:
+      - url: 'http://域名/prometheusalert?type=fs&tpl=prometheus-fs'
+        send_resolved: true
+      # - url: 'http://172.24.15.42:50082/prometheusalert?type=email&tpl=prometheus-email-my&email=接收者'
+      #   send_resolved: true
+    - name: 'email'
+      email_configs:
+      - to: '接收者'  #收件人地址 想发送多个人可以这样写test1@qq.com,test2@qq.com
+        send_resolved: true
+
+    templates:
+    - '/etc/alertmanager/config/*.tmpl'
+
+  #方法被改写，修改templates/alertmanager/secret.yaml
+  # templateFiles: 
+  #   #模版文件名：文件路径
+  #   slack.tmpl: "files/templates/slack2.tmpl"
+
+  service:
+    nodePort: 30092
+    type: NodePort
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+  ## Settings affecting alertmanagerSpec
+  ## ref: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#alertmanagerspec
+  ##
+  alertmanagerSpec:
+
+    image:
+      registry: quay.io
+      repository: prometheus/alertmanager
+      tag: v0.30.1
+
+    replicas: 1
+
+    ## Time duration Alertmanager shall retain data for. Default is '120h', and must match the regular expression
+    ## [0-9]+(ms|s|m|h) (milliseconds seconds minutes hours).
+    ##
+    retention: 120h
+
+    ## Storage is the definition of how storage will be used by the Alertmanager instances.
+    ## ref: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/platform/storage.md
+    ##
+    storage: {}
+    # volumeClaimTemplate:
+    #   spec:
+    #     storageClassName: gluster
+    #     accessModes: ["ReadWriteOnce"]
+    #     resources:
+    #       requests:
+    #         storage: 50Gi
+    #     selector: {}
+
+    resources:
+      limits:
+        cpu: 1
+        memory: 1Gi
+      requests:
+        cpu: 100m
+        memory: 200Mi
+
+## Using default values from https://github.com/grafana/helm-charts/blob/main/charts/grafana/values.yaml
+##
+grafana:
+  enabled: true
+
+  defaultDashboardsEnabled: true
+
+  defaultDashboardsTimezone: Asia/Shanghai
+
+  adminUser: admin
+  adminPassword: "123456"
+
+  ## Passed to grafana subchart and used by servicemonitor below
+  ##
+  service:
+    nodePort: 30091
+    type: NodePort
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+    #Prometheus 对通过该 ServiceMonitor 发现的目标每 30 秒抓一次 metrics
+    interval: 15s
+    #单次抓取的超时时间 15 秒，超过就算失败
+    scrapeTimeout: 10s
+
+  resources:
+    limits:
+      cpu: 1
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 500Mi
+
+## Flag to disable all the kubernetes component scrapers
+##
+kubernetesServiceMonitors:
+  enabled: true
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+## Component scraping the kube api server
+##
+kubeApiServer:
+  enabled: true
+  tlsConfig:
+    serverName: kubernetes
+    #跳过安全校验
+    insecureSkipVerify: true
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+## Component scraping the kubelet and kubelet-hosted cAdvisor
+##
+kubelet:
+  enabled: true
+  namespace: kube-system
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+      #默认，添加metrics_path标签
+      - action: replace
+        sourceLabels: [__metrics_path__]
+        targetLabel: metrics_path
+
+    cAdvisorRelabelings:
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+      - action: replace
+        sourceLabels: [__metrics_path__]
+        targetLabel: metrics_path
+
+    probesRelabelings:
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+      - action: replace
+        sourceLabels: [__metrics_path__]
+        targetLabel: metrics_path
+
+## Component scraping the kube controller manager
+##
+kubeControllerManager:
+  enabled: true
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+## Component scraping coreDns. Use either this or kubeDns
+##
+coreDns:
+  enabled: true
+
+  service:
+    enabled: true
+    port: 9153
+    targetPort: 9153
+
+    selector:
+      k8s-app: kube-dns
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+## Component scraping kubeDns. Use either this or coreDns
+##
+kubeDns:
+  enabled: false
+  service:
+    dnsmasq:
+      port: 10054
+      targetPort: 10054
+    skydns:
+      port: 10055
+      targetPort: 10055
+
+    # selector:
+    #   k8s-app: kube-dns
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+## Component scraping etcd
+##
+kubeEtcd:
+  enabled: false
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+kubeScheduler:
+  enabled: true
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+kubeProxy:
+  #kube-proxy的端口可能绑定在127.0.0.1，需要修改命名=空间kube-system中的configmap文件kube-proxy下的config.conf中metricsBindAddress: "" 修改为 metricsBindAddress: 0.0.0.0或 metricsBindAddress: "0.0.0.0:10249"，
+  #重启kube-proxy:  kubectl delete pod -n kube-system -l k8s-app=kube-proxy
+  enabled: true
+
+  service:
+    enabled: true
+    port: 10249
+    targetPort: 10249
+
+    selector:
+      k8s-app: kube-proxy
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+## Configuration for kube-state-metrics subchart
+##
+kube-state-metrics:
+
+  prometheus:
+    monitor:
+      #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+      relabelings: 
+        - action: replace
+          sourceLabels: ['__meta_kubernetes_namespace']
+          targetLabel: cluster
+          replacement: *cluser_name
+
+  resources:
+    limits:
+      cpu: 1
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 200Mi
+## Deploy node exporter as a daemonset to all nodes
+##
+nodeExporter:
+  enabled: true
+  operatingSystems:
+    linux:
+      enabled: true
+    #关闭aix的grafana dashboards
+    aix:
+      enabled: false
+    #关闭mac的grafana dashboards
+    darwin:
+      enabled: false
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+## Configuration for prometheus-node-exporter subchart
+##
+prometheus-node-exporter:
+
+  prometheus:
+    monitor:
+      #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+      relabelings: 
+        - action: replace
+          sourceLabels: ['__meta_kubernetes_namespace']
+          targetLabel: cluster
+          replacement: *cluser_name
+
+## Manages Prometheus and Alertmanager components
+##
+prometheusOperator:
+  enabled: true
+  #准入控制 webhook 配置。Prometheus Stack 使用它来验证和修改资源创建请求
+  admissionWebhooks:
+    # Fail（失败）：拒绝整个操作，创建资源会失败
+    # Ignore（忽略）：跳过 webhook 检查，继续执行操作
+    # IgnoreOnInstallOnly（仅在安装时忽略）：平衡方案，首次安装宽松，后续升级严格
+    failurePolicy: "IgnoreOnInstallOnly"
+
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+  kubeletService:
+    ## If true, the operator will create and maintain a service for scraping kubelets
+    ## ref: https://github.com/prometheus-operator/prometheus-operator/blob/main/helm/prometheus-operator/README.md
+    ##
+    enabled: true
+    namespace: kube-system
+    selector: ""
+    ## Use '{{ template "kube-prometheus-stack.fullname" . }}-kubelet' by default
+    name: ""
+
+  resources: 
+    limits:
+      cpu: 500m
+      memory: 500Mi
+    requests:
+      cpu: 100m
+      memory: 100Mi
+
+  ## Prometheus-operator image
+  ##
+  image:
+    registry: quay.io
+    repository: prometheus-operator/prometheus-operator
+    # if not set appVersion field from Chart.yaml is used
+    tag: ""
+
+## Deploy a Prometheus instance
+##
+prometheus:
+  enabled: true
+
+  thanosService:
+    enabled: false
+
+  thanosServiceMonitor:
+    enabled: false
+
+  thanosServiceExternal:
+    enabled: false
+
+  service:
+    enabled: true
+    ## Port for Prometheus Service to listen on
+    ##
+    port: 9090
+
+    ## To be used with a proxy extraContainer port
+    targetPort: 9090
+
+    ## Port for Prometheus Reloader to listen on
+    ##
+    reloaderWebPort: 8080
+
+    nodePort: 30090
+
+    type: NodePort
+
+
+  # Ingress exposes thanos sidecar outside the cluster
+  serviceMonitor:
+    #增加cluster标签，发现标签__meta_kubernetes_namespace并替换为cluster,取值officetest
+    relabelings: 
+      - action: replace
+        sourceLabels: ['__meta_kubernetes_namespace']
+        targetLabel: cluster
+        replacement: *cluser_name
+
+  ## 创建用于remoteWrite验证的用户和密码(正式环境不要把密文放在这里)使用argocd可以使用额外仓库存放
+  # extraSecret:
+  #   name: "prometheus-remotewrite-auth"
+  #   data: 
+  #     username: "ak"
+  #     password: "sk"
+
+
+  ## Settings affecting prometheusSpec
+  ## ref: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#prometheusspec
+  ##
+  prometheusSpec:
+    image:
+      registry: quay.io
+      repository: prometheus/prometheus
+      tag: v3.9.1
+
+    #打开管理api
+    enableAdminAPI: true
+    #扩展标签,区别prometheus(数据发送到其它prometheus的时候会记录中带上标签),本身查询不带扩展标签
+    externalLabels: 
+      platform: *platform
+      cluster: *cluser_name
+      env: *env
+      project: *project
+
+    # 默认抓取间隔时间
+    scrapeInterval: "15s"
+    #规则评估间隔，默认为 15s
+    evaluationInterval: "15s"
+    #抓取超时时间，默认为 10s
+    scrapeTimeout: "10s"
+
+    #数据保留90天
+    retention: 90d
+
+    #添加额外的alertmanager
+    # additionalAlertManagerConfigs: 
+    #   - static_configs:
+    #       - targets: 
+    #         - "172.24.15.42:9093"
+    #     scheme: http
+
+    ## EXPERIMENTAL: Number of shards to distribute targets onto.
+    ## Number of replicas multiplied by shards is the total number of Pods created.
+    ## Note that scaling down shards will not reshard data onto remaining instances, it must be manually moved.
+    ## Increasing shards will not reshard data either but it will continue to be available from the same instances.
+    ## To query globally use Thanos sidecar and Thanos querier or remote write data to a central location.
+    ## Sharding is done on the content of the `__address__` target meta-label.
+    ##
+    shards: 1
+
+    ## The remote_read spec configuration for Prometheus.
+    ## ref: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#remotereadspec
+    remoteRead: []
+    # - url: http://remote1/read
+    ## additionalRemoteRead is appended to remoteRead
+    additionalRemoteRead: []
+
+    # 写入阿里云日志服务sls  https://{project}.{sls-endpoint}/prometheus/nas-1578441730305797-cn-shanghai/{metricstore}/api/v1/write,{project}：您已创建的Project {sls-endpoint}：服务入口 {metricstore}：您已创建的MetricStore
+    remoteWrite: 
+      - url: https://sls地址
+        basicAuth:
+          username: 
+            name: prometheus-remotewrite-auth
+            key: username
+          password: 
+            name: prometheus-remotewrite-auth
+            key: password
+
+        queueConfig:
+          batchSendDeadline: 20s
+          capacity: 20480
+          maxBackoff: 5s
+          maxSamplesPerSend: 2048
+          minBackoff: 100ms
+          minShards: 100
+          #maxRetries:
+
+    # remoteWrite: 
+    #   - url: 'http://172.24.15.42:9090/api/v1/write'
+    #     # 如果需要，可以添加认证信息
+    #     # basic_auth:
+    #     #   username: 'your_username'
+    #     #   password: 'your_password'
+    #     queueConfig:
+    #       #队列的最大容量。增加容量可以减少因队列满导致的数据丢失，默认10000
+    #       capacity: 100000
+    #       #发送数据的并行度。增加并行度可以提高数据发送的吞吐量
+    #       maxShards: 500
+    #       minShards: 10
+    #       #每次发送的最大样本数,默认2000
+    #       maxSamplesPerSend: 2000
+    #       batchSendDeadline: 5s
+    #       #重试的退避时间
+    #       minBackoff: 30ms
+    #       maxBackoff: 5s
+    #     # write_relabel_configs:
+    #     #   - source_labels: [__name__]
+    #     #     regex: '.*'
+    #     #     action: keep
+
+    resources:
+      limits:
+        cpu: '2'
+        memory: 8Gi
+      requests:
+        cpu: '1'
+        memory: 1Gi
+    
+    #由于需要挂载node2上的本地pv，因此指定prometheus运行在node2节点
+    nodeSelector:
+      kubernetes.io/hostname: node2
+      
+    # 或 affinity:
+    # affinity:
+    #   nodeAffinity:
+    #     requiredDuringSchedulingIgnoredDuringExecution:
+    #       nodeSelectorTerms:
+    #         - matchExpressions:
+    #             - key: kubernetes.io/hostname
+    #               operator: In
+    #               values: ["node2"]
+
+    ##指定prometheus创建pvc，正常使用remotewrite不需要挂载，直接使用本地盘就可以,缩短本地保留时间就可以
+    storageSpec: 
+     volumeClaimTemplate:
+       spec:
+         storageClassName: local-storage
+         accessModes: ["ReadWriteOnce"]
+         resources:
+           requests:
+             storage: 500Gi
+
+    ## Using tmpfs volume
+    ##
+    #  emptyDir:
+    #    medium: Memory
+
+    #防止prometheus和node时区不匹配
+    # volumeMounts:
+    #   - name: localtime
+    #     mountPath: /etc/localtime
+    #     readOnly: true
+    # volumes:
+    #   - name: localtime
+    #     hostPath:
+    #       path: /etc/localtime
+    #       type: File
+    #       #type: Directory

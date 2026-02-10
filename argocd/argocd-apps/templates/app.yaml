@@ -1,0 +1,80 @@
+{{- $Values := .Values }}
+{{- range $Values.deployApps }}
+---
+{{- if .enable }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  #禁止出现名字相同的app
+  name: {{ .appName }}-{{ $Values.project }}
+  #name: {{ $Values.project }}-{{ .appName }}-{{ $Values.targetRevision }}
+  #name: {{ .appName }}-{{ $Values.targetRevision }}
+  labels:
+    env: {{ $Values.targetRevision }}
+    app: {{ .appName }}
+    project: {{ $Values.project }}
+    service: "true"
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ $Values.project }}
+  {{/*判断sources存在并且appName在sources中配置*/}}
+  {{- if and ($Values.sources) (hasKey $Values.sources .appName) }}
+  sources:
+    {{/*在range中tpl第二个参数用$代替. get给定一个映射和一个键，从映射中获取值*/}}
+    {{- tpl ( get $Values.sources .appName | toYaml ) $  | nindent 4 }}
+  {{- else }}
+  source:
+    {{- if .repoURL }}
+    repoURL: {{ .repoURL }}
+    {{- else }}
+    repoURL: {{ $Values.repoURL }}
+    {{- end  }}
+    {{- if .targetRevision }}
+    targetRevision: {{ .targetRevision }}
+    {{- else }}
+    targetRevision: {{ $Values.targetRevision }}
+    {{- end  }}
+    path: {{ .gitPath }}
+    helm:
+      releaseName: {{ .appName }}
+      valueFiles:
+      {{- if .valuesFiles }}
+      {{- toYaml .valuesFiles | nindent 8 }}
+      {{- else }}
+      {{- if $Values.valuesFiles }}
+      {{- toYaml $Values.valuesFiles | nindent 8 }}
+      {{- end  }}
+      {{- end  }}
+      #忽略可能定义但是不存在的values文件
+      ignoreMissingValueFiles: true
+  {{- end  }}
+  destination:
+    server: {{ $Values.cluster_server }}
+    {{- if .namespace}}
+    namespace: {{ .namespace }}
+    {{- else}}
+    {{- if $Values.namespace}}
+    namespace: {{ $Values.namespace }}
+    {{- else}}
+    namespace: {{ $Values.targetRevision | quote }}
+    {{- end  }}
+    {{- end  }}
+  {{- with $Values.syncPolicy }}
+  syncPolicy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- if $Values.ignoreSync }}
+  {{- if hasKey $Values.ignoreSync "global" }}
+  ignoreDifferences:
+  {{- toYaml (get $Values.ignoreSync "global") | nindent 4 }}
+  {{- else }}
+  {{- if hasKey $Values.ignoreSync .appName }}
+  ignoreDifferences:
+  {{- toYaml (get $Values.ignoreSync .appName) | nindent 4 }}
+  {{- end  }}
+  {{- end  }}
+  {{- end  }}
+{{ end }}
+{{ end }}

@@ -1,0 +1,44 @@
+#打印 helm template . -f ./values_mytest.yaml --debug
+#服务器校验打印 helm install metallb-ippool . -f ./values_mytest.yaml --dry-run --debug
+
+#helm upgrade metallb-ippool -n kube-public . --install
+
+
+#安装metallb的命名空间
+namespace: kube-public
+
+# IPAddressPool 列表（每个都有自己的 enabled）
+addressPools:
+  - enabled: true
+    name: cluster-pool
+    addresses:
+      - 172.24.15.200-172.24.15.210
+
+  # 示例：第二个 IPAddressPool
+  # - enabled: false
+  #   name: cluster-pool-2
+  #   namespace: metallb-system
+  #   addresses:
+  #     - 172.25.136.10-172.25.136.20
+
+# L2Advertisement 列表（每个都有自己的 enabled）
+l2Advertisements:
+  - enabled: true
+    name: lb
+    ipAddressPools:
+      - cluster-pool
+
+  # 示例：第二个 L2Advertisement
+  # - enabled: false
+  #   name: lb-2
+  #   namespace: metallb-system
+  #   ipAddressPools:
+  #     - cluster-pool
+  #     - cluster-pool-2
+
+
+
+
+# 使用的时候service只要指定type: LoadBalancer就可以，如果要指定IP可以通过loadBalancerIP指定
+#指定IP可以实现一个ip多个端口和复用
+#loadBalancerIP: 172.26.128.101

@@ -1,0 +1,62 @@
+
+#使用LoadBalancer模式.需要先安装metallb
+#k8s社区的ingress-nginx,开源免费，nginx官方的叫nginx-ingress,免费、包含收费plus，功能一样
+
+#打印 helm template . -f ./values_mytest.yaml --debug
+#服务器校验打印 helm install ingress-nginx . -f ./values_mytest.yaml --dry-run --debug
+
+#helm upgrade ingress-nginx -n kube-public . -f ./values_mytest --install
+global:
+  image:
+    registry: registry.k8s.io
+
+controller:
+  name: controller
+  enableAnnotationValidations: true
+  image:
+    ## Keep false as default for now!
+    chroot: false
+    # registry: registry.k8s.io
+    image: ingress-nginx/controller
+    tag: "v1.14.2"
+
+  # -- Configures the controller container name
+  containerName: controller
+
+  containerPort:
+    http: 80
+    https: 443
+
+  ingressClass: nginx
+
+  # -- Use a `DaemonSet` or `Deployment`
+  kind: Deployment
+
+  replicaCount: 1
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+  service:
+    enabled: true
+
+    type: LoadBalancer
+
+    loadBalancerIP: ""
+
+    ports:
+      # -- Port the external HTTP listener is published with.
+      http: 80
+      # -- Port the external HTTPS listener is published with.
+      https: 443
+    targetPorts:
+      # -- Port of the ingress controller the external HTTP listener is mapped to.
+      http: http
+      # -- Port of the ingress controller the external HTTPS listener is mapped to.
+      https: https
+

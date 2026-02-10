@@ -1,0 +1,62 @@
+
+#打印 helm template . -f ./values_mytest.yaml --debug
+#服务器校验打印 helm install kite . -f ./values_mytest.yaml --dry-run --debug
+
+#helm upgrade kite -n kube-system . -f ./values_mytest.yaml --install
+
+#k8s控制面板界面
+# prometheus监控地址示例：http://kube-prometheus-stack-prometheus.monitor.svc.cluster.local:9090
+replicaCount: 1
+
+image:
+  repository: ghcr.io/zxh326/kite
+  tag: v0.7.8
+
+superUser:
+  create: true
+  username: "admin"
+  password: "123456"
+
+#允许匿名访问，不用设置用户和密码
+#anonymousUserEnabled: true
+
+# Database configuration
+# type: sqlite | postgres | mysql
+# - sqlite: embedded DB (default). If you choose sqlite and want data to survive pod restarts,
+#   enable persistence below so a PVC will be used to store the sqlite file.
+# - postgres/mysql: connection fields for external DBs.
+db:
+  # supported values: sqlite, postgres, mysql
+  type: mysql
+  # full DSN string for MySQL/Postgres.
+  # when type is mysql/postgres, is required
+  # leave empty for use existingSecret to provide it when type is not sqlite
+  # Example: "mysql://user:password@tcp(host:port)/dbname"
+  dsn: "mysql://root:123456@tcp(172.24.15.42:3306)/kite"
+  
+service:
+  #type: ClusterIP
+  type: NodePort
+  port: 8080
+  #service.yaml修改增加nodePort
+  nodePort: 30001
+
+
+# ingress:
+#   enabled: true
+#   className: "nginx"
+#   annotations: {}
+#   hosts:
+#     - host: kite.my.com
+#       paths:
+#         - path: /
+#           pathType: ImplementationSpecific
+
+
+resources:
+  limits:
+    cpu: 200m
+    memory: 258Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi

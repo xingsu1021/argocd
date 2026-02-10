@@ -1,0 +1,31 @@
+
+{{- /* StorageClass 是集群级别（cluster-scoped）的资源，没有 namespace 概念
+  通用 StorageClass 模板，支持 本地和nfs
+*/ -}}
+
+{{- range .Values.storageClasses.items }}
+{{- if (or (not (hasKey . "enabled")) .enabled) }}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .name }}
+  annotations:
+    {{- with .annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+provisioner: {{ .provisioner }}
+reclaimPolicy: {{ .reclaimPolicy }}
+volumeBindingMode: {{ .volumeBindingMode }}
+{{- if .mountOptions }}
+mountOptions:
+  {{- range .mountOptions }}
+  - {{ . }}
+  {{- end }}
+{{- end }}
+{{- if .parameters }}
+parameters:
+  {{- toYaml .parameters | nindent 2 }}
+{{- end }}
+---
+{{- end }}
+{{- end }}

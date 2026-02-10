@@ -1,0 +1,12 @@
+apiVersion: v2
+name: common-template
+description: 通用模版
+
+#表示这是一个库类型的Chart，通常用于提供一些可重用的组件或模块。
+type: library
+
+
+version: 1.0.2
+
+appVersion: "1.16.0"
+

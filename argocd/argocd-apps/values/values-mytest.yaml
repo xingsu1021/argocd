@@ -1,0 +1,77 @@
+project: "mytest"
+# 分支
+targetRevision: "master"
+#命名空间(不定义则取targetRevision)
+namespace: "mytest"
+
+# 变量定义文件，支持多个，最下面的覆盖上面的定义(app使用)
+valuesFiles: 
+  #默认读取values.yaml，因此不写
+  - values_mytest.yaml
+  # 以当前app目录为起点（是部署的app目录，不是argocd-apps）
+  - "../argocd-apps/values/values-mytest-global.yaml"
+
+#集群地址
+cluster_server: "https://kubernetes.default.svc"
+
+#############################################################
+# 多仓库使用(同时需要在deployApps定义appName和enable) 当使用多仓库的时候，上方的valuesFiles无效
+sources:
+  nginx: 
+    - path: nginx
+      repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.targetRevision }}"
+      helm:
+        releaseName: nginx
+        valueFiles:
+          - "values_mytest.yaml"
+          # 以当前app目录为起点（是部署的app目录，不是argocd-apps）
+          - "../argocd-apps/values/values-mytest-global.yaml"
+          #表示从这个 Git 仓库中查找路径为nginx/values-custom.yaml(下面的values定义覆盖上面的values定义)
+          - "$values/nginx/values-custom.yaml"
+    - repoURL: "https://172.24.15.44/opsdata/argocd-values"
+      targetRevision: master
+      #来源被命名为 values，并被第一个仓库来源通过 $values 引用
+      ref: values
+#############################################################
+
+#部署app定义（appName中有下划线必须使用中杠代替，如app_abc使用app-abc代替）
+deployApps:
+  - appName: nginx
+    gitPath: nginx
+    enable: true
+  - appName: nginx-canary
+    gitPath: nginx
+    enable: true
+    #自定义values,不读取全局valuesFiles定义
+    valuesFiles: 
+      - values_canary.yaml
+      - "../argocd-apps/values/values-mytest-global.yaml"
+
+  # - appName: shelltools
+  #   gitPath: shelltools
+  #   enable: true
+
+#根据条件进行忽略同步设置  https://argo-cd.readthedocs.io/en/stable/user-guide/diffing/
+# ignoreSync:
+#   #定义全局忽略,忽略下面app中的定义
+#   global:
+#     - group: apps
+#       kind: Deployment
+#       #必须定义过滤规则，否则无效
+#       #namespace: mytest
+#       #jsonPointers:
+#         #整个spec基本等于不更新
+#         #- /spec
+#         #- /spec/template/spec/containers/0/image
+#       jqPathExpressions:
+#         - .spec.template.spec.containers[].image
+#   #定义了global后，下面的都无效
+#   app1:
+#     #apps 组包含了与应用程序管理相关的资源类型，如 Deployment、StatefulSet、DaemonSet 等
+#     - group: apps
+#       kind: Deployment
+#       #name: app1
+#       #namespace: dev
+#       jsonPointers:
+#         - /spec

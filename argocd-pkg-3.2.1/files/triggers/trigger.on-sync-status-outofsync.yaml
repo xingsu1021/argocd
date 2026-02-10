@@ -1,0 +1,5 @@
+- description: Application status is 'OutOfSync'
+  send:
+  - app-sync-status-outofsync
+  when: app.status.sync.status == 'OutOfSync'
+  #oncePer: app.status.sync.revision

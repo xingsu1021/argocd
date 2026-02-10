@@ -1,0 +1,15 @@
+{{- range .Values.addressPools }}
+{{- if .enabled }}
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Values.namespace }}
+spec:
+  addresses:
+  {{- range .addresses }}
+    - {{ . }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}

@@ -1,0 +1,115 @@
+email:
+  subject: 应用:{{.app.metadata.name}},资源:{{ .app.spec.source.helm.releaseName }} 部署完成
+message: |
+  {{if eq .serviceType "slack"}}:rocket: *部署成功*{{end}}
+  **应用信息**
+  - 名称: `{{.app.metadata.name}}`
+  - 项目: `{{.app.spec.project}}`
+  - 环境: `{{.app.spec.destination.namespace}}`
+  - 来源仓库: `{{.app.spec.source.repoURL}}`
+  - 目标版本: `{{.app.spec.source.targetRevision}}`
+  - 同步时间: `{{if kindIs "map" .app.status}}  {# 关键修正点：类型检查 #}
+                  {{if has .app.status "operationState"}}
+                    {{.app.status.operationState.finishedAt | date "2006-01-02 15:04:05 UTC"}}
+                  {{else}}
+                    未记录时间
+                  {{end}}
+                {{else}}
+                  应用状态未初始化
+                {{end}}`
+
+  **镜像版本**
+  {{- if and (kindIs "map" .app.status) (has .app.status "summary") (.app.status.summary.images) }}
+    {{- range $index, $image := .app.status.summary.images }}
+    - {{$image}}
+    {{- end}}
+  {{- else }}
+    - 无容器镜像（配置类应用）
+  {{- end }}
+
+  **关键资源状态**
+  {{- if kindIs "slice" .app.status.resources }}  {# 类型安全检查 #}
+    {{- range $resource := .app.status.resources }}
+      {{- if and (kindIs "map" $resource) (eq (get $resource "health.status") "Healthy") (ne (get $resource "kind") "Secret") }}
+        {{- if has $resource "liveState" }}
+          {{- $liveState := $resource.liveState | fromJson }}
+          {{- if kindIs "map" $liveState }}
+            - 资源: `{{$resource.name}}` ({{$resource.kind}})
+              {{- if and (has $liveState "spec") (has $liveState.spec "template") (has $liveState.spec.template "spec") }}
+                {{- range $container := ($liveState.spec.template.spec.containers | default list) }}
+                  容器 `{{$container.name}}` 副本: 
+                  {{- if and (has $liveState "status") (has $liveState.status "readyReplicas") }}
+                    {{$liveState.status.readyReplicas}}/{{$liveState.status.replicas | default "N/A"}}
+                  {{- else }}
+                    [副本数据不可用]
+                  {{- end }}
+                {{- end }}
+              {{- else }}
+                [非Pod控制器资源]
+              {{- end }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+
+slack:
+  attachments: |
+    [{
+      "title": "{{if eq .serviceType "slack"}}:white_check_mark:{{end}} 部署成功 - {{.app.metadata.name}}",
+      "color": "#00FF00",
+      "fields": [
+      {
+        "title": "Sync Status",
+        "value": "{{.app.status.sync.status}}",
+        "short": true
+      },
+      {
+        "title": "Repository",
+        "value": "{{.app.spec.source.repoURL}}",
+        "short": true
+      },
+      {
+        "title": "Revision",
+        "value": "{{.app.status.sync.revision}}",
+        "short": true
+      },
+      {
+        "title": "Image",
+        "value": "{{index .app.status.summary.images 0}}",
+        "short": true
+      }
+      {{range $index, $c := .app.status.conditions}}
+      {{if not $index}}{{end}}
+      {{if $index}},{{end}}
+      {
+        "title": "{{$c.type}}",
+        "value": "{{$c.message}}",
+        "short": true
+      }
+      {{end}}
+      ]
+    }]
+webhook:
+  feishu:
+    method: POST
+    headers:
+      Content-Type: application/json
+    body: |
+      {
+        "appName": "{{.app.metadata.name}}",
+        "releaseName": "{{ .app.spec.source.helm.releaseName }}",
+        "project": "{{ .app.spec.project }}",
+        "appStatus": "{{ .app.status.health.status }}",
+        "namespace": "{{.app.spec.destination.namespace}}",
+        "syncStatus": "{{.app.status.sync.status}}",
+        {{if eq .app.status.operationState.phase "Running"}} "state": "pending", "status": "firing"{{end}}
+        {{if eq .app.status.operationState.phase "Succeeded"}} "state": "success", "status": "resolved"{{end}}
+        {{if eq .app.status.operationState.phase "Error"}} "state": "error", "status": "firing"{{end}}
+        {{if eq .app.status.operationState.phase "Failed"}} "state": "fail", "status": "firing"{{end}},
+        "targetRevision": "{{.app.spec.source.targetRevision}}",
+        "repo": "{{.app.spec.source.repoURL}}",
+        "images": "{{.app.status.summary.images }}",
+        "timeStart": "{{ .app.status.operationState.startedAt }}",
+        "target_url": "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+      }

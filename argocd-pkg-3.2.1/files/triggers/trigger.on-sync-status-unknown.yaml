@@ -1,0 +1,5 @@
+- description: Application status is 'Unknown'
+  send:
+  - app-sync-status-unknown
+  when: app.status.sync.status == 'Unknown'
+  #oncePer: app.status.sync.revision

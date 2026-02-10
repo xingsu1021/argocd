@@ -1,0 +1,74 @@
+
+email:
+  subject: "[紧急] 应用:{{.app.metadata.name}},资源:{{ .app.spec.source.helm.releaseName }} 健康状态异常: {{.app.status.health.status}}"
+message: |
+  {{if eq .serviceType "slack"}}:fire:{{end}} **应用健康状态异常**  
+  **应用名称:** `{{.app.metadata.name}}`  
+  **项目:** `{{.app.spec.project}}`  
+  **环境:** `{{.app.spec.destination.namespace}}`  
+  **当前版本:** `{{.app.status.sync.revision | substr 0 7}}`  
+  **健康状态:** `{{.app.status.health.status}}`  
+  **最后诊断时间:** `{{.app.status.health.observedAt | date "2006-01-02 15:04:05 UTC"}}`  
+
+  **异常资源列表**  
+  {{- $resources := .app.status.resources }}
+  {{- $hasUnhealthy := false }}
+  {{- range $resource := $resources }}
+    {{- if or (eq $resource.health.status "Degraded") (eq $resource.health.status "Progressing") (eq $resource.health.status "Missing") }}
+      {{- $hasUnhealthy = true }}
+  - **资源:** `{{$resource.name}}` ({{$resource.kind}})
+      **命名空间:** `{{$resource.namespace}}`  
+      **状态:** `{{$resource.health.status}}`  
+      {{- if $resource.health.message }}
+      **错误信息:** {{$resource.health.message | replace "\n" " " | trunc 200 }}  
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  {{- if not $hasUnhealthy }}
+  无明确异常资源（可能全局状态异常）
+  {{- end }}
+slack:
+  attachments: |
+    [{
+      "title": "{{if eq .serviceType "slack"}}:warning:{{end}} 应用健康告警 - {{.app.metadata.name}}",
+      "color": "#FF0000",
+      "fields": [
+        {
+          "title": "基本信息",
+          "value": "• 项目: `{{.app.spec.project}}`\n• 环境: `{{.app.spec.destination.namespace}}`\n• 当前版本: `{{.app.status.sync.revision}}`",
+          "short": true
+        },
+        {
+          "title": "健康状态",
+          "value": "• 状态: `{{.app.status.health.status}}`\n• 诊断时间: `{{.app.status.health.observedAt | date "2006-01-02 15:04:05 UTC"}}`",
+          "short": true
+        },
+        {
+          "title": "异常资源",
+          "value": "{{ $resources := .app.status.resources }}{{ $unhealthy := "" }}{{ range $r := $resources }}{{ if or (eq $r.health.status "Degraded") (eq $r.health.status "Progressing") (eq $r.health.status "Missing") }}{{ $unhealthy = printf "%s\n• %s (%s)" $unhealthy $r.kind $r.health.status }}{{ end }}{{ end }}{{ if eq $unhealthy "" }}无异常资源{{ else }}{{ $unhealthy }}{{ end }}",
+          "short": false
+        }
+      ]
+    }]
+webhook:
+  feishu:
+    method: POST
+    headers:
+      Content-Type: application/json
+    body: |
+      {
+        "appName": "{{.app.metadata.name}}",
+        "releaseName": "{{ .app.spec.source.helm.releaseName }}",
+        "project": "{{ .app.spec.project }}",
+        "appStatus": "{{ .app.status.health.status }}",
+        "namespace": "{{.app.spec.destination.namespace}}",
+        "syncStatus": "{{.app.status.sync.status}}",
+        {{if eq .app.status.operationState.phase "Running"}} "state": "pending", "status": "firing"{{end}}
+        {{if eq .app.status.operationState.phase "Succeeded"}} "state": "success", "status": "resolved"{{end}}
+        {{if eq .app.status.operationState.phase "Error"}} "state": "error", "status": "firing"{{end}}
+        {{if eq .app.status.operationState.phase "Failed"}} "state": "fail", "status": "firing"{{end}},
+        "targetRevision": "{{.app.spec.source.targetRevision}}",
+        "repo": "{{.app.spec.source.repoURL}}",
+        "timeStart": "{{ .app.status.operationState.startedAt }}",
+        "target_url": "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+      }

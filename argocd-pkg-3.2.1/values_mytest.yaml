@@ -1,0 +1,258 @@
+
+#kubectl create namespace argocd
+#helm install argocd -f ./values_mytest.yaml -n argocd  ./
+#helm upgrade argocd -f ./values_mytest.yaml -n argocd .  
+
+#服务器校验打印 helm install argocd . -f ./values_mytest.yaml --dry-run --debug
+
+# helm upgrade argocd -n argocd . -f ./values_mytest.yaml --install
+
+#本地安装argocd命令
+#curl -sSL -o argocd-linux-amd64 https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+#install -m 555 argocd-linux-amd64 /usr/local/bin/argocd
+#rm argocd-linux-amd64
+
+global:
+
+  image:
+    repository: quay.io/argoproj/argocd
+    #tag: v3.2.1
+
+  # -- Mapping between IP and hostnames that will be injected as entries in the pod's hosts files
+  hostAliases: []
+  # - ip: 10.20.30.40
+  #   hostnames:
+  #   - git.myhostname
+
+  #domain: "172.24.15.66:30080"
+
+## Argo Configs  https://github.com/argoproj/argo-cd/blob/master/docs/operator-manual/argocd-cm.yaml
+configs:
+  cm:
+    create: true
+    exec.enabled: true
+    admin.enabled: true
+    url: http://172.24.15.66:30080
+
+    #开启“应用状态徽章（Status Badge）功能,开启后，Argo CD 会暴露一个 HTTP 接口，可以根据 Application 名字返回它的当前状态结果，通常是一个小图标 / JSON，用来嵌在外部系统里
+    #statusbadge.enabled: true
+
+    #自定义添加到argocd-cm配置文件中(用户使用的apikey的token需要使用命令生成argocd account generate-token --account <USERNAME>)
+    #admin默认没有api权限，创建token的时候需要api权限(非必须)
+    #accounts.admin: "apiKey, login"
+
+    #apiKey：允许该账号创建 API token, login：允许该账号通过用户名/密码登录 Web UI / CLI
+    accounts.readonly: "apiKey,login"
+
+    #全局忽略更新配置
+    resource.customizations.ignoreResourceUpdates.all: |
+      jqPathExpressions:
+        - '.metadata.labels."app.kubernetes.io/managed-by"'
+        - '.metadata.annotations."meta.helm.sh/release-name"'
+        - '.metadata.annotations."meta.helm.sh/release-namespace"'
+        - '.metadata.labels."service.beta.kubernetes.io/hash"'
+        - '.metadata.labels."service.k8s.alibaba/loadbalancer-id"'
+
+  params:
+    create: true
+    server.insecure: true
+
+  # Argo CD sensitive data
+  # Ref: https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/#sensitive-data-and-sso-client-secrets
+  secret:
+    createSecret: true
+
+    # 默认管理员admin 管理员密码 12345678 (密码8位起步)
+    ## `htpasswd -nbBC 10 "" $ARGO_PWD | tr -d ':\n' | sed 's/$2y/$2a/'`
+    # https://www.browserling.com/tools/bcrypt
+    argocdServerAdminPassword: "$2a$10$6fdvkAwLG6S0WBH.gxWASun4LISeOveavj9UGIr.Mjcfgzrc8d1UK"
+    #gitlab仓库webhooks,用于推送给argocd使用,如http://argocd.my.com/api/webhook为argocd的推送地址,替换域名就可以,token为安装argocd时候配置，或者查看 webhook.gitlab.secret 填写的
+    #kubectl get Secret argocd-secret -n argocd
+    #解密：echo 'webhook.gitlab.secret' | base64 --decode
+    gitlabSecret: ""
+
+    #直接创建账户
+    extra:
+      #密码：readonly
+      accounts.readonly.password: "$2a$10$Rvt.r2V7DmwkM1.MHi5.aexbDUFDZGFLpfaqD5wfH1BlVtv7KUdgu"
+      #密码：12345678
+      #accounts.root.password: "$2a$10$6fdvkAwLG6S0WBH.gxWASun4LISeOveavj9UGIr.Mjcfgzrc8d1UK"
+
+  rbac:
+    policy.csv: |
+      ############################################
+      # 只读角色：role:readonly 默认已经内置，不需要添加
+      ############################################
+      # # Application 本身
+      # p, role:readonly, applications, get, */*, allow
+      # p, role:readonly, applications, list, */*, allow
+      # # Application 里的资源树 / 单个资源
+      # p, role:readonly, applications/resources, get, */*, allow
+      # p, role:readonly, applications/resources, list, */*, allow
+      # # Application 同步进度、状态等
+      # p, role:readonly, applications/progress, *, */*, allow
+      # # 项目(Project)
+      # p, role:readonly, projects, get, *, allow
+      # p, role:readonly, projects, list, *, allow
+      # # 仓库(Repositories)
+      # p, role:readonly, repositories, get, *, allow
+      # p, role:readonly, repositories, list, *, allow
+      # # 集群(Clusters)
+      # p, role:readonly, clusters, get, *, allow
+      # p, role:readonly, clusters, list, *, allow
+      # # 日志（只读查看）
+      # p, role:readonly, logs, get, */*, allow
+      # # 如果使用 ApplicationSet，也允许只读查看
+      # p, role:readonly, applicationsets, get, *, allow
+      # p, role:readonly, applicationsets, list, *, allow
+      ############################################
+      # 开发角色：role:developer
+      ############################################
+      # 1) 应用(Application)权限
+      # 只作用于 dev-project 这个项目（project=dev-project）
+      # 对项目内所有应用有 get/list 权限
+      p, role:developer, applications, get, dev-project/*, allow
+      p, role:developer, applications, list, dev-project/*, allow
+      # 可以在 dev-project 项目中创建/更新/删除应用
+      p, role:developer, applications, create, dev-project/*, allow
+      p, role:developer, applications, update, dev-project/*, allow
+      p, role:developer, applications, delete, dev-project/*, allow
+      # 可以同步自己项目下的应用
+      p, role:developer, applications, sync, dev-project/*, allow
+      # 如果希望允许 override（手工 patch 资源），打开这一行：
+      # p, role:developer, applications, override, dev-project/*, allow
+      # 2) 应用资源、进度等只读：
+      p, role:developer, applications/resources, get, dev-project/*, allow
+      p, role:developer, applications/resources, list, dev-project/*, allow
+      p, role:developer, applications/progress, *, dev-project/*, allow
+      # 自定义 Actions：可以查看 & 执行应用上的 action（如 restart 等）
+      p, role:developer, applications/actions, get, dev-project/*, allow
+      p, role:developer, applications/actions, action/*, dev-project/*, allow
+      # 3) 日志：可以查看自己应用相关日志
+      p, role:developer, logs, get, dev-project/*, allow
+      # 4) 项目/仓库/集群：只读即可
+      p, role:developer, projects, get, dev-project, allow
+      p, role:developer, projects, list, *, allow
+      p, role:developer, repositories, get, *, allow
+      p, role:developer, repositories, list, *, allow
+      p, role:developer, clusters, get, *, allow
+      p, role:developer, clusters, list, *, allow
+      # 如果你使用 ApplicationSet，希望开发可以只读查看：
+      p, role:developer, applicationsets, get, *, allow
+      p, role:developer, applicationsets, list, *, allow
+      ############################################
+      # 绑定角色,表示用户 readonly 使用 role:readonly 这组权限
+      g, readonly, role:readonly
+      # 绑定用户到 admin 角色
+      # g, root, role:admin
+
+## Application controller
+controller:
+  name: application-controller
+  replicas: 1
+
+## Dex
+dex:
+  enabled: true
+  name: dex-server
+
+  ## Dex image
+  image:
+    repository: ghcr.io/dexidp/dex
+    #tag: v2.44.0
+
+## Redis
+redis:
+  enabled: true
+  name: redis
+
+  image:
+    repository: ecr-public.aws.com/docker/library/redis
+    #tag: 8.2.2-alpine
+
+## Server
+server:
+  name: server
+  replicas: 1
+
+  service:
+    type: NodePort
+    nodePortHttp: 30080
+
+## Repo Server
+repoServer:
+  name: repo-server
+  replicas: 1
+
+
+## ApplicationSet controller
+applicationSet:
+  name: applicationset-controller
+  replicas: 1
+
+## Notifications controller
+notifications:
+  enabled: true
+  name: notifications-controller
+ 
+  argocdUrl: "http://172.24.15.66:30080"
+
+  # -- Additional container environment variables
+  extraEnv: 
+    - name: TZ
+      value: Asia/Shanghai
+
+  # -- Configures notification services such as slack, email or custom webhook
+  # @default -- See [values.yaml]
+  ## For more information: https://argo-cd.readthedocs.io/en/stable/operator-manual/notifications/services/overview/
+  notifiers: 
+    service.slack: |
+      #Bot User OAuth Token  https://argo-cd.readthedocs.io/en/stable/operator-manual/notifications/services/slack/
+      token: xoxb-创建的token
+    service.email.gmail: |
+      #https://argo-cd.readthedocs.io/en/stable/operator-manual/notifications/services/email/
+      username: 发件邮箱
+      password: 发件邮箱密码
+      host: smtp.gmail.com
+      port: 465
+      from: 发件人
+    service.telegram: |
+      #https://argo-cd.readthedocs.io/en/stable/operator-manual/notifications/services/telegram/
+      token: 1111111111:创建的token
+    service.webhook.feishu: |
+      #prometheus-alert支持https://github.com/feiyu563/PrometheusAlert
+      url: http://域名/prometheusalert?type=fs&tpl=argocd&fsurl=飞书机器人webhook
+      headers:
+      - name: Content-Type
+        value: application/json
+  # 修改argocd-configs/argocd-notifications-cm.yaml获取方式,读取files目录下的templates和triggers的所有文件
+  templates: 
+    app-deployed: "files/templates/template.app-deployed.yaml"
+    app-health-degraded: "files/templates/template.app-health-degraded.yaml"
+    app-sync-failed: "files/templates/template.app-sync-failed.yaml"
+    app-sync-running: "files/templates/template.app-sync-running.yaml"
+    app-sync-status-unknown: "files/templates/template.app-sync-status-unknown.yaml"
+    app-sync-status-outofsync: "files/templates/template.app-sync-status-outofsync.yaml"
+    app-sync-succeeded: "files/templates/template.app-sync-succeeded.yaml"
+
+  triggers:
+    on-deployed: "files/triggers/trigger.on-deployed.yaml"
+    on-health-degraded: "files/triggers/trigger.on-health-degraded.yaml"
+    on-sync-failed: "files/triggers/trigger.on-sync-failed.yaml"
+    on-sync-running: "files/triggers/trigger.on-sync-running.yaml"
+    on-sync-status-unknown: "files/triggers/trigger.on-sync-status-unknown.yaml"
+    on-sync-status-outofsync: "files/triggers/trigger.on-sync-status-outofsync.yaml"
+    on-sync-succeeded: "files/triggers/trigger.on-sync-succeeded.yaml"
+
+  subscriptions:
+    - recipients:
+      #- slack:账号
+      #- gmail:接收邮箱
+      #- telegram:账号
+      - feishu
+      triggers:
+      - on-sync-succeeded
+      - on-sync-failed
+      - on-health-degraded
+      - on-sync-status-unknown
+      - on-sync-status-outofsync

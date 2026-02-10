@@ -1,0 +1,14 @@
+#用于存放通用模版文件，其它项目引用
+
+exampleValue: common-template
+
+
+#所有引用的项目需要在Chart.yaml中定义一下内容
+# dependencies:
+#   - name: common-template
+#     repository: file://../common-template
+#     version: 1.x.x
+
+#version: 1.x.x 可以写1.x.x也可以写实际的1.0.0
+#然后执行关联下载命令
+#helm dependency build

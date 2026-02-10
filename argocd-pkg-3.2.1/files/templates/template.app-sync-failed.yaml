@@ -1,0 +1,47 @@
+email:
+  subject: 应用:{{.app.metadata.name}},资源:{{ .app.spec.source.helm.releaseName }} 同步失败
+message: |
+  {{if eq .serviceType "slack"}}:exclamation:{{end}} App 【{{.app.metadata.name}}】 同步失败
+  *时间:* {{.app.status.operationState.finishedAt}} 
+  *错误信息:* ```{{.app.status.operationState.message}}```
+slack:
+  attachments: |-
+    [{
+      "title": "{{ .app.metadata.name}}",
+      "title_link":"{{.context.argocdUrl}}/applications/{{.app.metadata.name}}",
+      "color": "#E96D76",
+      "fields": [
+      {
+        "title": "Sync Status",
+        "value": "{{.app.status.sync.status}}",
+        "short": true
+      },
+      {
+        "title": "Repository",
+        "value": "{{.app.spec.source.repoURL}}",
+        "short": true
+      }
+      ]
+    }]
+webhook:
+  feishu:
+    method: POST
+    headers:
+      Content-Type: application/json
+    body: |
+      {
+        "appName": "{{.app.metadata.name}}",
+        "releaseName": "{{ .app.spec.source.helm.releaseName }}",
+        "project": "{{ .app.spec.project }}",
+        "appStatus": "{{ .app.status.health.status }}",
+        "namespace": "{{.app.spec.destination.namespace}}",
+        "syncStatus": "{{.app.status.sync.status}}",
+        {{if eq .app.status.operationState.phase "Running"}} "state": "pending", "status": "firing"{{end}}
+        {{if eq .app.status.operationState.phase "Succeeded"}} "state": "success", "status": "resolved"{{end}}
+        {{if eq .app.status.operationState.phase "Error"}} "state": "error", "status": "firing"{{end}}
+        {{if eq .app.status.operationState.phase "Failed"}} "state": "fail", "status": "firing"{{end}},
+        "targetRevision": "{{.app.spec.source.targetRevision}}",
+        "repo": "{{.app.spec.source.repoURL}}",
+        "timeStart": "{{ .app.status.operationState.startedAt }}",
+        "target_url": "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+      }

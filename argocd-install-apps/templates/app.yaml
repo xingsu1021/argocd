@@ -1,0 +1,45 @@
+{{- $Values := .Values }}
+{{- range $Values.apps_config }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  #name: argocd-app-{{ .project }}-{{ .branch }}
+  name: argocd-app-{{ .project }}
+  labels:
+    env: "argocd-app"
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ .project }}
+  source:
+    {{- if hasKey . "repoURL" }}
+    repoURL: {{ .repoURL }}
+    {{ else }}
+    repoURL: {{ $Values.repoURL }}
+    {{- end }}
+    targetRevision: {{ .branch }}
+    path: {{ $Values.apps_path }}
+    helm:
+      #releaseName: argocd-app-{{ $Values.project }}-{{ .branch }}
+      releaseName: argocd-app-{{ .project }}
+      valueFiles:
+      {{- if .values }}
+      {{- toYaml .values | nindent 8 }}
+      {{- end  }}
+      #忽略可能定义但是不存在的values文件
+      ignoreMissingValueFiles: true
+  destination:
+    server: {{ $Values.cluster_server }}
+    {{- if $Values.namespace}}
+    namespace: {{ $Values.namespace }}
+    {{- else}}
+    namespace: {{ $Values.targetRevision | quote }}
+    {{- end  }}
+  {{- with $Values.syncPolicy }}
+  syncPolicy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+
+{{- end }}

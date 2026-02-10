@@ -1,0 +1,9 @@
+apiVersion: v2
+name: csi-storage
+description: 用于创建存储
+
+type: application
+# Chart 的版本
+version: 0.1.0
+# 应用本身的版本
+appVersion: "1.0"

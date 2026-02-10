@@ -1,0 +1,6 @@
+#应用健康状态从 Healthy 变为 Degraded 或 Progressing 时触发
+- description: 应用或资源健康状态降级
+  when: app.status.health.status == 'Degraded'
+  send: [app-health-degraded]
+  # 同一版本应用仅触发一次通知
+  #oncePer: app.status.sync.revision

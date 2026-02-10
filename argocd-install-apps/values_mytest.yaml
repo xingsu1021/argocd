@@ -1,0 +1,101 @@
+#打印 helm template . --debug
+#服务器校验打印 helm install argocd-install-apps -n argocd . -f ./values_mytest.yaml --dry-run --debug
+
+#helm install argocd-install-apps -n argocd .
+#helm upgrade argocd-install-apps -n argocd .  
+
+# helm upgrade argocd-install-apps -n argocd . -f ./values_mytest.yaml --install
+
+
+# 代码仓库地址,后缀必须添加.git
+repoURL: "https://域名/opsdata/argocd-mytest.git"
+repoSecretName: repo-argocd-mytest-secret
+# 分支
+targetRevision: "master"
+# gitlab token 项目部署秘钥(自行去项目---设置---仓库---部署令牌生成)，如使用访问令牌则repoTokenUser随意填写
+repoTokenUser: "argocd-deploy"
+repoToken: ""
+
+# 继承values变量文件
+valuesFiles: []
+
+# 默认集群(定义argocd的集群，非业务集群,实际部署集群地址在apps_config的values中定义)
+cluster_server: "https://kubernetes.default.svc"
+
+#读取app的目录(此处为argocd-mytest下的)
+apps_path: "argocd-apps"
+
+# app配置（在使用同一分支的情况下,project必须是唯一的,并且项目下需要有独立的values文件来区分版本，如values_qa_bj.yaml）
+apps_config:
+  # 分支名
+  - branch: master
+    #定义values配置文件读取，values为拉取argocd-apps的目录，非本目录
+    values:
+    - './values/values-default.yaml'
+    #项目不存在会自动创建
+    project: default
+    project_description: "项目测试default"
+  - branch: master
+    #定义values配置文件读取，values为拉取argocd-apps的目录，非本目录
+    values: 
+      - './values/values_vtest.yaml'
+    #项目不存在会自动创建
+    project: vtest
+    project_description: "vtest"
+    #直接使用远程仓库代码，目录格式和本地一样
+    repoURL: "https://域名/vtest/argocd.git"
+    repoSecretName: repo-argocd-secret
+    # 分支
+    targetRevision: "master"
+    # gitlab token 项目部署秘钥(自行去项目---设置---仓库---部署令牌生成)，如使用访问令牌则repoTokenUser随意填写
+    repoTokenUser: "argocd-deploy"
+    repoToken: ""
+# 指定自动同步策略和频率，手动触发同步（下面选项需要手动点击sync同步）。如果app配置自动同步，不影响同步，只是新加app时候需要手动操作（当到默认同步时间3分钟后也会自动同步）
+# syncPolicy:
+#   syncOptions:
+#     - Validate=true
+#     - CreateNamespace=true
+#     - PruneLast=true
+
+# 指定自动同步策略和频率，不配置时需要手动触发同步。
+syncPolicy:
+  syncOptions:
+    #是否在同步过程中验证资源。默认值为 true
+    - Validate=true
+    # 如果不存在这个 namespace，就会自动创建它。
+    - CreateNamespace=true
+    #是否在同步完成后才删除资源。默认值为 false。
+    - PruneLast=true
+    #某些字段被 ignore 了，就不会因为这些差异而被反复 apply
+    - RespectIgnoreDifferences=true
+    #同步超时180秒
+    - Timeout=180
+  # 检测到实际状态与期望状态不一致时，采取的同步措施。自动同步
+  automated:
+    # 当集群世纪状态不符合期望状态时，自动同步。
+    selfHeal: true
+    # 自动同步时，删除 Git 中不存在的资源。
+    prune: true
+  #同步失败后的重试策略
+  retry:
+    #最大重试次数
+    limit: 3
+    backoff:
+      #初始等待时间为 5 秒
+      duration: 5s
+      #每次重试的等待时间递增，最大不超过 60 秒
+      maxDuration: 60s
+      #退避因子为 2，即每次重试的等待时间是上一次的 2 倍。每次重试的等待时间 = 上一次等待时间 × factor（第一次重试：等待 5 秒，第二次重试：等待 10 秒，第三次重试：等待 20 秒，第四次重试：等待 40 秒，第五次重试：等待 60 秒（达到 maxDuration）。）
+      factor: 2
+
+#自定义仓库访问权限(主要用于app多仓库配置)
+custom_repo:
+  - repoURL: "https://域名/opsdata/argocd-values.git"
+    repoSecretName: repo-argocd-values-secret
+    repoTokenUser: "argocd-deploy"
+    repoToken: ""
+  - repoURL: "http://域名/opsdata/argocd-remote.git"
+    #opsdata组的访问令牌
+    repoSecretName: opsdata-deploy-secret
+    repoTokenUser: "opsdata-deploy"
+    repoToken: ""

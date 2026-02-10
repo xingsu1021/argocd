@@ -1,0 +1,31 @@
+#打印 helm template . -f ./values-nonecs.yaml --debug
+#服务器校验打印 helm install alibaba-cloud-csi-driver . -f ./values-nonecs.yaml --dry-run --debug
+
+# 仓库地址 https://github.com/kubernetes-sigs/alibaba-cloud-csi-driver
+
+# kubectl create secret -n kube-system generic csi-access-key --from-literal=id='ak' --from-literal=secret='sk'
+
+# helm upgrade --install alibaba-cloud-csi-driver . -f ./values-nonecs.yaml --namespace kube-system
+
+#Kubernetes version >= 1.26
+#默认需要的ak和sk
+akId: 
+  name: alibaba-csi-driver-auth
+  key: username
+akSecret: 
+  name: alibaba-csi-driver-auth
+  key: password
+
+deploy:
+  accessKey:
+    enabled: true
+  ack: false
+  ecs: false
+  #这个是api需要指定，非实际使用
+  regionID: cn-shanghai
+
+#在非阿里云ecs部署，关闭云盘挂载功能
+csi:
+  disk:
+    enabled: false
+

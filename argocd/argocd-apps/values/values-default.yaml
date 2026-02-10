@@ -1,0 +1,194 @@
+project: "default"
+# 分支
+targetRevision: "master"
+#命名空间(不定义则取targetRevision)
+namespace: "mytest"
+
+# 变量定义文件，支持多个，最下面的覆盖上面的定义(app使用)
+valuesFiles: 
+  #默认读取values.yaml，因此不写
+  #- values_mytest.yaml
+  # 以当前app目录为起点（是部署的app目录，不是argocd-apps）
+  #- "../argocd-apps/values/values-mytest-global.yaml"
+
+#集群地址(应用部署的集群)
+cluster_server: "https://kubernetes.default.svc"
+
+#############################################################
+# 多仓库使用(同时需要在deployApps定义appName和enable) 当使用多仓库的时候，上方的valuesFiles无效
+sources:
+  #使用远程定义的values文件可以在web中无法查看，适合secret模式使用或者一些关键性需要隐秘的东西
+  secret: 
+    - path: secret
+      repoURL: "https://172.24.15.44/opsdata/argocd"
+      targetRevision: "master"
+      helm:
+        releaseName: secret
+        valueFiles:
+          - "values.yaml"
+          #表示从这个 Git 仓库中查找路径为nginx/values-custom.yaml(下面的values定义覆盖上面的values定义)
+          - "$values/secret/values_mytest.yaml"
+    - repoURL: "http://172.24.15.44/opsdata/argocd-remote"
+      targetRevision: master
+      #来源被命名为 values，并被第一个仓库来源通过 $values 引用
+      ref: values
+
+#############################################################
+
+#部署app定义（appName中有下划线必须使用中杠代替，如app_abc使用app-abc代替）
+deployApps:
+  # - appName: gitlab-runner-opsdata-v
+  #   gitPath: gitlab-runner
+  #   enable: true
+  #   namespace: gitlab-runner
+  #   #自定义values,不读取全局valuesFiles定义
+  #   valuesFiles: 
+  #     - values_opsdata.yaml
+  # - appName: gitlab-runner-opsdata-mytest
+  #   gitPath: gitlab-runner
+  #   enable: true
+  #   namespace: gitlab-runner
+  #   #自定义values,不读取全局valuesFiles定义
+  #   valuesFiles: 
+  #     - values_mytest.yaml
+  #使用远程仓库部署，非当前本地仓库目录
+  - appName: csi-driver-nfs
+    gitPath: csi-driver-nfs
+    enable: true
+    namespace: kube-system
+    repoURL: "https://172.24.15.44/opsdata/argocd"
+    targetRevision: "master"
+    valuesFiles:
+      - "values.yaml"
+  - appName: nginx
+    gitPath: nginx
+    enable: true
+    valuesFiles: 
+      - values_mytest.yaml
+  - appName: secret
+    enable: true
+  - appName: kube-prometheus-stack
+    gitPath: kube-prometheus-stack
+    enable: true
+    namespace: monitor
+    repoURL: "https://172.24.15.44/opsdata/argocd"
+    targetRevision: "master"
+    valuesFiles:
+      - "values_mytest.yaml"
+    syncPolicy:
+      syncOptions:
+        #通过 client-side apply 的方式来应用这些 CRD（Argo CD 默认就是 client-side apply）时，Kubernetes 会把整段对象存到 annotation 里，导致超过 256KB 限制
+        #Server-side apply 不会把完整对象 dump 到 kubectl.kubernetes.io/last-applied-configuration annotation 里，因此不会碰到 256KB 限制，解决metadata.annotations too long问题
+        - ServerSideApply=true
+        - Validate=true
+        - CreateNamespace=true
+        #在同步时最后才执行 prune 操作，避免先删后创建带来的中断
+        - PruneLast=true
+        #只对 “OutOfSync” 的资源执行 apply，同步时跳过已经 InSync 的资源
+        - ApplyOutOfSyncOnly=true
+        #某些字段被 ignore 了，就不会因为这些差异而被反复 apply
+        - RespectIgnoreDifferences=true
+
+# 指定自动同步策略和频率，不配置时需要手动触发同步。
+syncPolicy:
+  syncOptions:
+    #是否在同步过程中验证资源。默认值为 true
+    - Validate=true
+    # 如果不存在这个 namespace，就会自动创建它。
+    - CreateNamespace=true
+    #是否在同步完成后才删除资源。默认值为 false。
+    - PruneLast=true
+    #某些字段被 ignore 了，就不会因为这些差异而被反复 apply
+    - RespectIgnoreDifferences=true
+    #同步超时180秒
+    - Timeout=180
+  # 检测到实际状态与期望状态不一致时，采取的同步措施。自动同步
+  automated:
+    # 当集群世纪状态不符合期望状态时，自动同步。
+    selfHeal: true
+    # 自动同步时，删除 Git 中不存在的资源。
+    prune: true
+  #同步失败后的重试策略
+  retry:
+    #最大重试次数
+    limit: 3
+    backoff:
+      #初始等待时间为 5 秒
+      duration: 5s
+      #每次重试的等待时间递增，最大不超过 60 秒
+      maxDuration: 60s
+      #退避因子为 2，即每次重试的等待时间是上一次的 2 倍。每次重试的等待时间 = 上一次等待时间 × factor（第一次重试：等待 5 秒，第二次重试：等待 10 秒，第三次重试：等待 20 秒，第四次重试：等待 40 秒，第五次重试：等待 60 秒（达到 maxDuration）。）
+      factor: 2
+
+#根据条件进行忽略同步设置  https://argo-cd.readthedocs.io/en/stable/user-guide/diffing/
+# ignoreSync:
+#   #定义全局忽略,忽略下面app中的定义
+#   global:
+#     - group: apps
+#       kind: Deployment
+#       #必须定义过滤规则，否则无效
+#       #namespace: xd-sdk-test
+#       jsonPointers:
+#         - /metadata/labels/app.kubernetes.io~1managed-by
+#         - /metadata/labels/meta.helm.sh~1release-name
+#         - /metadata/labels/meta.helm.sh~1release-namespace
+#     # 忽略 Service 上 Helm 打的 managed-by label,Service 属于 core/v1，所以 group 通常是 ""（空字符串）或省略
+#     - group: ""
+#       kind: Service
+#       #namespace: xd-sdk-test
+#       jsonPointers:
+#         - /metadata/labels/service.beta.kubernetes.io~1hash
+#         - /metadata/labels/service.k8s.alibaba~1loadbalancer-id
+#   #定义了global后，下面的都无效
+#   app1:
+#     #apps 组包含了与应用程序管理相关的资源类型，如 Deployment、StatefulSet、DaemonSet 等
+#     - group: apps
+#       kind: Deployment
+#       #name: app1
+#       #namespace: dev
+#       jsonPointers:
+#         - /spec
+
+
+# JSON Pointer 中的 / 在 key 里要写成 ~1
+# spec:
+#   ignoreDifferences:
+#   # Deployment
+#   - group: apps
+#     kind: Deployment
+#     jsonPointers:
+#       - /metadata/labels/app.kubernetes.io~1managed-by
+#       - /metadata/labels/meta.helm.sh~1release-name
+#       - /metadata/labels/meta.helm.sh~1release-namespace
+
+#   # StatefulSet
+#   - group: apps
+#     kind: StatefulSet
+#     jsonPointers:
+#       - /metadata/labels/app.kubernetes.io~1managed-by
+#       - /metadata/labels/meta.helm.sh~1release-name
+#       - /metadata/labels/meta.helm.sh~1release-namespace
+
+#   # DaemonSet
+#   - group: apps
+#     kind: DaemonSet
+#     jsonPointers:
+#       - /metadata/labels/app.kubernetes.io~1managed-by
+#       - /metadata/labels/meta.helm.sh~1release-name
+#       - /metadata/labels/meta.helm.sh~1release-namespace
+
+#   # Service
+#   - group: ""
+#     kind: Service
+#     jsonPointers:
+#       - /metadata/labels/app.kubernetes.io~1managed-by
+#       - /metadata/labels/meta.helm.sh~1release-name
+#       - /metadata/labels/meta.helm.sh~1release-namespace
+
+#   # Ingress
+#   - group: networking.k8s.io
+#     kind: Ingress
+#     jsonPointers:
+#       - /metadata/labels/app.kubernetes.io~1managed-by
+#       - /metadata/labels/meta.helm.sh~1release-name
+#       - /metadata/labels/meta.helm.sh~1release-namespace

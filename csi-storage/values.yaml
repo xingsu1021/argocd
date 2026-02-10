@@ -1,0 +1,113 @@
+
+#打印 helm template . -f ./values.yaml --set image.tag=12345 --debug
+#服务器校验打印 helm install csi-storage . -f ./values.yaml --dry-run --debug
+
+#helm upgrade csi-storage -n mytest . --install
+
+storageClasses:
+  items:
+    - name: local-storage
+      enabled: true
+      provisioner: kubernetes.io/no-provisioner
+      #本地盘，云盘之类固定某个节点的磁盘使用
+      volumeBindingMode: WaitForFirstConsumer
+      #更改reclaimPolicy无效，创建后不能修改需要删除重建或者更名
+      reclaimPolicy: Delete
+      mountOptions: []
+      parameters: {}
+      annotations: 
+        # 设为默认存储类
+        storageclass.kubernetes.io/is-default-class: "true"
+
+    - name: nfs-storage
+      enabled: true
+      provisioner: nfs.csi.k8s.io
+      #与节点/拓扑无强关联的存储
+      volumeBindingMode: Immediate
+      reclaimPolicy: Delete
+      mountOptions:
+        - rw
+        - nfsvers=4.1
+      parameters:
+        server: 172.24.15.44
+        share: /data/nfs
+        #子目录，如果不存在会自动创建
+        #subDir:
+      annotations: {}
+
+    #示例3：阿里云云盘 ESSD 动态
+    - name: alicloud-disk-essd
+      enabled: false
+      provisioner: diskplugin.csi.alibabacloud.com
+      volumeBindingMode: WaitForFirstConsumer
+      reclaimPolicy: Delete
+      mountOptions: []
+      parameters:
+        type: cloud_essd
+      annotations: {}
+
+#nfs静态方式(需要手动创建目录)，不推荐
+# persistentVolumes:
+#   enabled: true
+#   items:
+#     - name: pv-nfs-monitor
+#       type: nfs
+#       capacity: 500Gi
+#       accessModes: ["ReadWriteMany"]
+#       storageClassName: *name
+#       reclaimPolicy: Retain
+#       mountOptions:
+#         - nfsvers=4.1
+#       csi:
+#         driver: nfs.csi.k8s.io
+#         volumeHandle: 172.24.15.44#/data/nfs#/monitor
+#         volumeAttributes:
+#           server: 172.24.15.44
+#           share: /data/nfs
+
+persistentVolumes:
+  items:
+    - name: pv-local-monitor
+      enabled: true
+      type: local
+      capacity: 500Gi
+      accessModes: ["ReadWriteOnce"]
+      storageClassName: local-storage
+      #Retain当 PVC 删除时：PV 对象不会被删除. Delete 当 PVC 删除时：K8s 会同时删除这个 PV 对象(pod挂载pvc如果指定子目录也会自动创建)
+      reclaimPolicy: Delete
+      local:
+        path: /data/monitor
+        nodeAffinity:
+          required:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: ["node2"]
+    # 纯动态，不需要静态 PV(这里只做示例说明，实际不需要)
+    - name: pv-nfs-monitor
+      enabled: false
+
+persistentVolumeClaims:
+  items:
+    #示例：绑定静态 local PV(使用argocd创建会一直处于pending状态,这是正常的)
+    - name: pvc-local-monitor
+      enabled: false
+      namespace: "default"                   # 空则用 Release.Namespace
+      storageClassName: local-storage
+      accessModes: ["ReadWriteOnce"]
+      size: 50Gi
+      #volumeName: pv-local-1          # 绑定到某个静态 PV，非必填
+      labels: {}
+      annotations: {}
+
+    #示例：纯动态 NFS PVC（动态创建的实际目录为/data/nfs/pvc-xxx,如果指定子目录则为/data/nfs/pvc-xxx/子目录,如果要固定则需要静态pv支持）
+    - name: pvc-nfs-mytest
+      enabled: true
+      namespace: "default"                   # 空则用 Release.Namespace
+      storageClassName: nfs-storage
+      accessModes: ["ReadWriteMany"]
+      #申明显示，非限制容量,具体容量根据nfs实际硬盘容量决定
+      size: 10Gi
+      labels: {}
+      annotations: {}

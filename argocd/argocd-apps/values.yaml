@@ -1,0 +1,35 @@
+
+
+# argocd项目定义
+#project: "sftang"
+# 代码仓库地址
+repoURL: "https://172.24.15.44/opsdata/argocd.git"
+
+# 指定自动同步策略和频率，不配置时需要手动触发同步。
+syncPolicy:
+  syncOptions:
+    #是否在同步过程中验证资源。默认值为 true
+    - Validate=true
+    # 如果不存在这个 namespace，就会自动创建它。
+    - CreateNamespace=true
+    #是否在同步完成后才删除资源。默认值为 false。
+    - PruneLast=true
+    #支持自定义忽略同步选项 
+    - RespectIgnoreDifferences=true
+  # 检测到实际状态与期望状态不一致时，采取的同步措施。自动同步
+  automated:
+    # 当集群世纪状态不符合期望状态时，自动同步。
+    selfHeal: true
+    # 自动同步时，删除 Git 中不存在的资源。
+    prune: true
+  #同步失败后的重试策略
+  retry:
+    #最大重试次数
+    limit: 3
+    backoff:
+      #初始等待时间为 5 秒
+      duration: 5s
+      #每次重试的等待时间递增，最大不超过 60 秒
+      maxDuration: 60s
+      #退避因子为 2，即每次重试的等待时间是上一次的 2 倍。每次重试的等待时间 = 上一次等待时间 × factor（第一次重试：等待 5 秒，第二次重试：等待 10 秒，第三次重试：等待 20 秒，第四次重试：等待 40 秒，第五次重试：等待 60 秒（达到 maxDuration）。）
+      factor: 2

@@ -1,0 +1,48 @@
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/name: argocd-cm
+    app.kubernetes.io/part-of: argocd
+  name: argocd-cm
+  namespace: argocd
+data:
+  admin.enabled: 'true'
+  application.instanceLabelKey: argocd.argoproj.io/instance
+  exec.enabled: 'true'
+  server.rbac.log.enforce.enable: 'false'
+  timeout.hard.reconciliation: 0s
+  timeout.reconciliation: 180s
+  # readonly为创建的账户名(赋予用户登录和api权限)
+  accounts.readonly: apiKey, login
+  accounts.root: apiKey, login
+  accounts.admin: apiKey, login
+
+---
+# kubectl apply -n argocd  -f argocd-cm.yaml
+
+# argocd login <url>:<port> --username <username> --password <password>
+# argocd account update-password --account <new-account-name> --current-password <admin-password> --new-password <new-account-password>
+
+# argocd login 172.26.128.9:30007 --username admin --password 12345678
+# 密码至少8位起
+# argocd account update-password --account readonly --current-password 12345678 --new-password readonly
+
+
+#重启服务
+#kubectl rollout restart deployment argocd-server -n argocd
+
+
+# kubectl edit configmap argocd-cm -n argocd
+
+# 生成token
+# argocd account generate-token --account admin
+# 获取用户信息
+# argocd account get
+# argocd account get -a readonly
+# 删除token
+# argocd account delete-token --account admin 7eae5d5d-cc65-49bf-8c4e-2ad417d05c5c
+
+# token验证
+# argocd --server <ARGOCD_SERVER> --auth-token <YOUR_GENERATED_TOKEN> app list

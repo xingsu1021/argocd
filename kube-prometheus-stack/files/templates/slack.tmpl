@@ -1,0 +1,130 @@
+{{ define "custom_slack_title" }}
+    [{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{/* 聚合告警 */}}{{ .GroupLabels.SortedPairs.Values | join " " }} {{ if gt (len .CommonLabels) (len .GroupLabels) }}{{ end }}
+{{ end }}
+{{ define "custom_slack_title2" }}[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .GroupLabels.SortedPairs.Values | join " " }} {{ if gt (len .CommonLabels) (len .GroupLabels) }}({{ with .CommonLabels.Remove .GroupLabels.Names }}{{ .Values | join " " }}{{ end }}){{ end }}{{ end }}
+
+{{ define "__message" }}
+{{- if eq .Labels.severity "critical" -}}
+*告警级别:* `Critical`
+{{- else if eq .Labels.severity "warning" -}}
+*告警级别:* `Warning`
+{{- else if eq .Labels.severity "info" -}}
+*告警级别:* `Info`
+{{- else -}}
+*告警级别:* :question: {{ .Labels.severity }}
+{{- end }}
+*告警类型:* {{ .Labels.alertname }}
+*集群:* {{ .Labels.cluster }}
+*云供应商:* {{ .Labels.platform }}
+*环境:* {{ .Labels.env }}
+*项目:* {{ .Labels.project }}
+*故障主机:* {{ .Labels.instance }}
+*故障主机IP:* {{ .Labels.ipaddr }}
+*告警详情:* {{ .Annotations.description }}
+*触发时间:* {{ .StartsAt.Local.Format "2006-01-02 15:04:05" }}{{/* 默认时间是UTC,需要指定.Local转本地 */}}
+{{ end }}
+
+{{ define "custom_slack_message" }}
+    {{/* 只通知新警报 */}}
+    {{ if or (and (eq (len .Alerts.Firing) 1) (eq (len .Alerts.Resolved) 0)) (and (eq (len .Alerts.Firing) 0) (eq (len .Alerts.Resolved) 1)) }}
+        {{ range .Alerts.Firing }}
+        {{ template "__message" . }}{{/* 引用消息模版中定义 slack_message.tmpl */}}
+        {{ end }}
+
+        {{ range .Alerts.Resolved }}
+        {{ template "__message" . }}
+        {{ end }}
+
+    {{ else }}
+        {{ if gt (len .Alerts.Firing) 0 }}
+            {{ range .Alerts.Firing }}
+            {{ template "__message" . }}
+            {{ end }}
+
+        {{ end }}
+
+        {{ if gt (len .Alerts.Resolved) 0 }}
+            {{ range .Alerts.Resolved }}
+            {{ template "__message" . }}
+            {{ end }}
+        {{ end }}
+    {{ end }}
+{{ end }}
+
+{{ define "__alert_silence_link" -}}
+    {{ .ExternalURL }}/#/silences/new?filter=%7B
+    {{- range .CommonLabels.SortedPairs -}}
+        {{- if ne .Name "alertname" -}}
+            {{- .Name }}%3D"{{- .Value -}}"%2C%20
+        {{- end -}}
+    {{- end -}}
+    alertname%3D"{{- .CommonLabels.alertname -}}"%7D
+{{- end }}
+
+{{ define "__alert_silence_link2" -}}
+    {{ .ExternalURL }}/#/silences/new?filter=%7B
+    {{- range .CommonLabels.SortedPairs -}}
+        {{- if ne .Name "alertname" -}}
+            {{- .Name }}%3D"{{- .Value | urlquery -}}"%2C%20
+        {{- end -}}
+    {{- end -}}
+    alertname%3D"{{- .CommonLabels.alertname -}}"%7D
+{{- end }}
+
+
+{{ define "__alert_severity" -}}
+    {{- if eq .Labels.severity "critical" -}}
+    *Severity:* `Critical`
+    {{- else if eq .Labels.severity "warning" -}}
+    *Severity:* `Warning`
+    {{- else if eq .Labels.severity "info" -}}
+    *Severity:* `Info`
+    {{- else -}}
+    *Severity:* :question: {{ .Labels.severity }}
+    {{- end }}
+{{- end }}
+
+{{ define "slack.title" -}}
+  [{{ .Status | toUpper -}}
+  {{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{- end -}}
+  ] {{ .CommonLabels.alertname }}
+{{- end }}
+
+{{ define "slack.text" -}}
+
+    {{ template "__alert_severity" . }}
+    {{- if (index .Alerts 0).Annotations.summary }}
+    {{- "\n" -}}
+    *Summary:* {{ (index .Alerts 0).Annotations.summary }}
+    {{- end }}
+
+    {{ range .Alerts }}
+
+        {{- if .Annotations.description }}
+        {{- "\n" -}}
+        {{ .Annotations.description }}
+        {{- "\n" -}}
+        {{- end }}
+        {{- if .Annotations.message }}
+        {{- "\n" -}}
+        {{ .Annotations.message }}
+        {{- "\n" -}}
+        {{- end }}
+
+    {{- end }}
+
+{{- end }}
+
+{{ define "slack.color" -}}
+    {{ if eq .Status "firing" -}}
+        {{ if eq .CommonLabels.severity "warning" -}}
+            warning
+        {{- else if eq .CommonLabels.severity "critical" -}}
+            danger
+        {{- else -}}
+            #439FE0
+        {{- end -}}
+    {{ else -}}
+    good
+    {{- end }}
+{{- end }}

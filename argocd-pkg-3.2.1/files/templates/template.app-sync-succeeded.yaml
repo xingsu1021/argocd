@@ -1,0 +1,70 @@
+email:
+  subject: 应用:{{.app.metadata.name}},资源:{{ .app.spec.source.helm.releaseName }} 同步成功.
+message: |
+  {{if eq .serviceType "slack"}}:white_check_mark:{{end}}【{{ (call .time.Parse .app.status.operationState.startedAt).Local.Format "2006-01-02T15:04:05Z07:00" }}】 
+  *应用名:* `{{ .app.metadata.name }}`
+  *服务:* `{{ .app.spec.source.helm.releaseName }}`
+  *状态:* `{{ .app.status.sync.status }}` 同步成功 
+  *项目:* `{{ .app.spec.project }}`
+  *分支:* `{{ .app.spec.source.targetRevision }}`
+  *命名空间:* `{{ .app.spec.destination.namespace }}`
+  {{- if .app.status.summary.images }}
+  *镜像版本:* 
+    {{- range $index, $image := .app.status.summary.images }}
+    {{- if $index }}, {{ end }}`{{ $image }}`
+    {{- end }}
+  {{- else }}
+  *镜像版本:* 无镜像信息
+  {{- end }}
+  {{- if .app.status.conditions }}
+  **Conditions:**
+  {{- range .app.status.conditions }}
+  - **Type:** {{ .type }}
+    **Status:** {{ .status }}
+    **Message:** {{ .message }}
+    **Reason:** {{ .reason }}
+    **LastTransitionTime:** {{ .lastTransitionTime }}
+  {{- end }}
+  {{- else }}
+  No conditions available.
+  {{- end }}
+slack:
+  attachments: |-
+    [{
+      "title": "{{.app.metadata.name}}",
+      "title_link": "{{.app.spec.source.repoURL}}",
+      "color": "#18be52",
+      "fields": [{
+        "title": "Sync Status",
+        "value": "{{.app.status.sync.status}}",
+        "short": true
+      }, {
+        "title": "Repository",
+        "value": "{{.app.spec.source.repoURL}}",
+        "short": true
+      }]
+    }]
+webhook:
+  feishu:
+    method: POST
+    headers:
+      Content-Type: application/json
+    body: |
+      {
+        "appName": "{{.app.metadata.name}}",
+        "releaseName": "{{ .app.spec.source.helm.releaseName }}",
+        "project": "{{ .app.spec.project }}",
+        "appStatus": "{{ .app.status.health.status }}",
+        "namespace": "{{.app.spec.destination.namespace}}",
+        "syncStatus": "{{.app.status.sync.status}}",
+        {{if eq .app.status.operationState.phase "Running"}} "state": "pending", "status": "firing"{{end}}
+        {{if eq .app.status.operationState.phase "Succeeded"}} "state": "success", "status": "resolved"{{end}}
+        {{if eq .app.status.operationState.phase "Error"}} "state": "error", "status": "firing"{{end}}
+        {{if eq .app.status.operationState.phase "Failed"}} "state": "fail", "status": "firing"{{end}},
+        "targetRevision": "{{.app.spec.source.targetRevision}}",
+        "repo": "{{.app.spec.source.repoURL}}",
+        "images": "{{.app.status.summary.images }}",
+        "timeStart": "{{ .app.status.operationState.startedAt }}",
+        "timeEnd": "{{ .app.status.operationState.finishedAt }}",
+        "target_url": "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+      }

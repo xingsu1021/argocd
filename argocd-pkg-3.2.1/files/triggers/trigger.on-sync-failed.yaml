@@ -1,0 +1,5 @@
+#应用同步失败时触发
+- description: Application syncing has failed
+  send:
+  - app-sync-failed
+  when: app.status.operationState.phase in ['Error', 'Failed']

@@ -1,0 +1,5 @@
+#等价于 on-sync-succeeded + on-health-restored 的组合条件
+
+- description: 应用完全部署成功（同步成功 + 健康状态正常）
+  when: app.status.operationState.phase in ['Succeeded'] && app.status.health.status == 'Healthy'
+  send: [app-deployed]

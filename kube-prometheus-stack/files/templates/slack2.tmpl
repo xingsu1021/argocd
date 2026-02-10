@@ -1,0 +1,154 @@
+{{/* 3. __message: 定义单个告警消息的详细内容格式，包含告警的所有关键信息。 */}}
+{{ define "__message" }}
+    {{- if eq .Labels.severity "critical" -}}
+    *告警级别:* `Critical` 🔥
+    {{- else if eq .Labels.severity "warning" -}}
+    *告警级别:* `Warning` ⚠️
+    {{- else if eq .Labels.severity "info" -}}
+    *告警级别:* `Info` ℹ️
+    {{- else -}}
+    *告警级别:* `{{ .Labels.severity }}` ❓
+    {{- end -}}
+    {{- "\n" -}}
+    *告警类型:* {{ .Labels.alertname }}
+    {{- "\n" -}}
+    {{- if .Labels.platform -}}
+    *云供应商:* {{ .Labels.platform }}
+    {{- "\n" -}}
+    {{- end -}}
+    {{- if .Labels.env -}}
+    *环境:* {{ .Labels.env }}
+    {{- "\n" -}}
+    {{- end -}}
+    {{- if .Labels.project -}}
+    *项目:* {{ .Labels.project }}
+    {{- "\n" -}}
+    {{- end -}}
+
+    {{- if index .Labels "namespace" -}}
+    *集群:* {{ .Labels.cluster }}
+    {{- "\n" -}}
+    *命名空间 (Namespace):* {{ .Labels.namespace }}
+    {{- "\n" -}}
+    {{- if .Labels.pod -}}
+    *Pod 名称:* {{ .Labels.pod }}
+    {{- "\n" -}}
+    {{- end -}}
+    {{- if .Labels.node -}}
+    *节点 (Node):* {{ .Labels.node }}
+    {{- "\n" -}}
+    {{- end -}}
+    {{- if .Labels.service -}}
+    *服务 (Service):* {{ .Labels.service }}
+    {{- "\n" -}}
+    {{- end -}}
+    {{- end -}}
+    {{- if .Labels.instance -}}
+    *实例:* {{ .Labels.instance }}
+    {{- "\n" -}}
+    {{- end -}}
+    {{- if .Labels.ipaddr -}}
+    *IP地址:* {{ .Labels.ipaddr }}
+    {{- "\n" -}}
+    {{- end -}}
+    *告警详情:* {{ .Annotations.description }}
+    {{- "\n" -}}
+    *触发时间:* {{ .StartsAt.Local.Format "2006-01-02 15:04:05" }}
+{{ end }}
+
+{{/* 4. custom_slack_message: 定义 Slack 通知消息的整体逻辑，处理触发和已解决的告警。 */}}
+{{ define "custom_slack_message" }}
+    *告警总览:*
+    - 状态: {{ .Status | toUpper }}
+    - 数量: {{ if eq .Status "firing" }}{{ .Alerts.Firing | len }}{{ else }}0{{ end }} 个触发中
+    - 严重程度: {{ if .CommonLabels.severity }}{{ .CommonLabels.severity | toUpper }}{{ else }}UNKNOWN{{ end }}
+
+    {{- if gt (len .Alerts) 0 -}}
+    *告警详细列表:*
+    {{- range $i, $alert := .Alerts -}}
+    {{- "\n" -}}
+    *告警 ({{ $i }}) :*
+    {{- "\n" -}}
+    {{ template "__message" $alert }}
+    {{- "\n" -}}
+    {{- end -}}
+    {{- else -}}
+    *告警详细列表:* 无具体告警信息
+    {{- end -}}
+{{ end }}
+
+{{/* 7. __alert_severity: 定义告警严重级别的显示格式。 */}}
+{{ define "__alert_severity" -}}
+    {{- if eq .Labels.severity "critical" -}}
+    *Severity:* `Critical`
+    {{- else if eq .Labels.severity "warning" -}}
+    *Severity:* `Warning`
+    {{- else if eq .Labels.severity "info" -}}
+    *Severity:* `Info`
+    {{- else -}}
+    *Severity:* :question: {{ .Labels.severity }}
+    {{- end }}
+{{- end }}
+
+{{/* 9. slack.title: 覆盖默认的 Slack 告警标题。 */}}
+{{ define "slack.title" -}}
+    [{{ .Status | toUpper -}}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{- end -}}|{{ if .CommonLabels.severity }}{{ .CommonLabels.severity | toUpper }}{{ else }}UNKNOWN{{ end -}}] {{ .CommonLabels.alertname }} Alerts{{ if .CommonLabels.cluster -}} (Cluster: {{ .CommonLabels.cluster }}{{- if index .CommonLabels "namespace" -}} | K8s{{- else if eq .CommonLabels.cluster_type "host" -}} | Host{{- end -}}){{- end }}
+{{- end }}
+
+{{/* 9. slack.text: 定义 Slack 通知的详细文本内容。 */}}
+{{ define "slack.text" -}}
+    {{ template "__alert_severity" . }}
+    {{- if (index .Alerts 0).Annotations.summary }}
+    {{- "\n" -}}
+    *Summary:* {{ (index .Alerts 0).Annotations.summary }}
+    {{- end }}
+
+    {{- "\n" -}}
+    *告警详情列表:*
+    {{- range $i, $alert := .Alerts -}}
+    {{- "\n" -}}
+    *告警 ({{ $i }}) :*
+    {{- if $alert.Annotations.description -}}
+    {{- "\n" -}}
+    - *描述:* {{ $alert.Annotations.description }}
+    {{- end -}}
+    {{- if $alert.Annotations.message -}}
+    {{- "\n" -}}
+    - *信息:* {{ $alert.Annotations.message }}
+    {{- end -}}
+    {{- if index $alert.Labels "instance" -}}
+    {{- "\n" -}}
+    - *实例:* {{ $alert.Labels.instance }}
+    {{- end -}}
+    {{- if index $alert.Labels "namespace" -}}
+    {{- "\n" -}}
+    - *来源:* Kubernetes 集群
+    {{- if index $alert.Labels "namespace" -}}
+    {{- "\n" -}}
+    - *命名空间:* {{ $alert.Labels.namespace }}
+    {{- end -}}
+    {{- if index $alert.Labels "pod" -}}
+    {{- "\n" -}}
+    - *Pod:* {{ $alert.Labels.pod }}
+    {{- end -}}
+    {{- else if eq $alert.Labels.cluster_type "host" -}}
+    {{- "\n" -}}
+    - *来源:* 主机
+    {{- end -}}
+    {{- end -}}
+{{ end }}
+
+{{/* 10. slack.color: 定义 Slack 通知的颜色，用于视觉区分告警状态和严重级别。 */}}
+{{ define "slack.color" -}}
+    {{ if eq .Status "firing" -}}
+        {{ if eq .CommonLabels.severity "warning" -}}
+            warning
+        {{- else if eq .CommonLabels.severity "critical" -}}
+            danger
+        {{- else -}}
+            #439FE0
+        {{- end -}}
+    {{ else -}}
+    good
+    {{- end }}
+{{- end }}
